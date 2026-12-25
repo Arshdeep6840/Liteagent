@@ -1,0 +1,21 @@
+FROM python:3.11-slim
+
+RUN pip install --no-cache-dir uv \
+    && groupadd -g 1000 liteagent \
+    && useradd -u 1000 -g 1000 -m -s /bin/sh liteagent
+
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md ./
+COPY liteagent ./liteagent
+COPY mcp_servers ./mcp_servers
+COPY client ./client
+COPY mcp_servers.json ./mcp_servers.json
+
+RUN uv sync --frozen --no-dev \
+    && mkdir -p /app/data /app/workspace \
+    && chown -R 1000:1000 /app
+
+USER 1000:1000
+EXPOSE 8000
+
+CMD ["uv", "run", "--no-sync", "uvicorn", "liteagent.main:app", "--host", "127.0.0.1", "--port", "8000"]

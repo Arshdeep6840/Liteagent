@@ -18,15 +18,15 @@
     "semantic_hash": ""
   },
   "liteagent/agent/mcp_client.py": {
-    "mtime": 1798180363.998125,
-    "seen": 1798180569.0186877,
-    "ast_hash": "a417f2136b18f15e0dc8a3fe08fc3e27",
+    "mtime": 1798190176.3900359,
+    "seen": 1798191125.0134032,
+    "ast_hash": "a722d5a00c0369b1f3884068c7bdae4d",
     "semantic_hash": ""
   },
   "liteagent/agent/runtime.py": {
-    "mtime": 1798180364.0931258,
-    "seen": 1798180569.0187888,
-    "ast_hash": "6aec0a5975aca3a90ad94500e1c71bfa",
+    "mtime": 1798191358.9493332,
+    "seen": 1798192682.9668288,
+    "ast_hash": "5942e63d544c3f4f0c0b458e19bebb8c",
     "semantic_hash": ""
   },
   "liteagent/api/__init__.py": {
@@ -36,57 +36,57 @@
     "semantic_hash": ""
   },
   "liteagent/api/approvals.py": {
-    "mtime": 1798179652.903526,
-    "seen": 1798179848.0214298,
-    "ast_hash": "94698b74496cf9ef1af518e96586d320",
+    "mtime": 1798190172.0229938,
+    "seen": 1798191125.0135982,
+    "ast_hash": "50c9111ce42a3296e4f974689c6bc0ba",
     "semantic_hash": ""
   },
   "liteagent/api/chat.py": {
-    "mtime": 1798180384.1452823,
-    "seen": 1798180569.0189943,
-    "ast_hash": "b85e5da38d04b42b8a9e9ddd11cab795",
+    "mtime": 1798189844.4608686,
+    "seen": 1798191125.0136023,
+    "ast_hash": "c0e9fca58389d871549becda5baca5ff",
     "semantic_hash": ""
   },
   "liteagent/api/health.py": {
-    "mtime": 1798179652.6725237,
-    "seen": 1798179848.0214348,
-    "ast_hash": "77003db95ac12c7b748b0f49682f4c46",
+    "mtime": 1798189560.2392209,
+    "seen": 1798191125.0137084,
+    "ast_hash": "4d6c28f916136ed71c669a24abcaa9f0",
     "semantic_hash": ""
   },
   "liteagent/api/sessions.py": {
-    "mtime": 1798179652.786525,
-    "seen": 1798179848.0214376,
-    "ast_hash": "65bd46e6cfa91c8dd0ac0e72a11f28ce",
+    "mtime": 1798189560.252221,
+    "seen": 1798191125.0140393,
+    "ast_hash": "7684044ea8c279773a70d2815a6a680f",
     "semantic_hash": ""
   },
   "liteagent/config.py": {
-    "mtime": 1798180323.2018123,
-    "seen": 1798180569.0195832,
-    "ast_hash": "2faad492ea16aafbc426bd72b9cf74a2",
+    "mtime": 1798192998.3695755,
+    "seen": 1798195474.664813,
+    "ast_hash": "c03447ae77b498e8568e8cb938942040",
     "semantic_hash": ""
   },
   "liteagent/db.py": {
-    "mtime": 1798180323.3428133,
-    "seen": 1798180569.019587,
-    "ast_hash": "1a00a5702264c42f47a7a73e02128c37",
+    "mtime": 1798195279.5506473,
+    "seen": 1798195474.664817,
+    "ast_hash": "8eda1549b12843a2a32b331302c5b7a9",
     "semantic_hash": ""
   },
   "liteagent/main.py": {
-    "mtime": 1798180384.3902843,
-    "seen": 1798180569.0195904,
-    "ast_hash": "644e6104ae221892699f64a27713c261",
+    "mtime": 1798192998.7245781,
+    "seen": 1798195474.6649406,
+    "ast_hash": "48f1dd72eb6f21aa6d5f5ff48da004d9",
     "semantic_hash": ""
   },
   "liteagent/schemas.py": {
-    "mtime": 1798180384.0722818,
-    "seen": 1798180569.0201104,
-    "ast_hash": "fcb0c6c06eacc9a42159ec69d5e637b8",
+    "mtime": 1798191358.8733323,
+    "seen": 1798192682.968838,
+    "ast_hash": "e48d2e599585d0cc23021a7c5b0da275",
     "semantic_hash": ""
   },
   "liteagent/security.py": {
-    "mtime": 1798179520.8391597,
-    "seen": 1798179848.0214515,
-    "ast_hash": "9f15a1e59ba3a45b062ecd4d1bf4550e",
+    "mtime": 1798192371.089523,
+    "seen": 1798192682.968842,
+    "ast_hash": "acaf7813b578cf86cc7b73a7b752555e",
     "semantic_hash": ""
   },
   "mcp_servers/__init__.py": {
@@ -102,21 +102,21 @@
     "semantic_hash": ""
   },
   "mcp_servers/workspace_fs.py": {
-    "mtime": 1798179609.5820777,
-    "seen": 1798179848.021459,
-    "ast_hash": "dff72d457d7350c58715789edcfda75c",
+    "mtime": 1798195146.3342683,
+    "seen": 1798195474.6662443,
+    "ast_hash": "a022837f4bc5b161f461701f05077bd3",
     "semantic_hash": ""
   },
   "pyproject.toml": {
-    "mtime": 1798182722.6866298,
-    "seen": 1798182800.189489,
-    "ast_hash": "52addb991bc5c2c184894e743a7a518d",
+    "mtime": 1798192336.47015,
+    "seen": 1798192682.969658,
+    "ast_hash": "beb385f34a5ab4356ca593fa6d00b078",
     "semantic_hash": ""
   },
   "tests/evals/run_tool_eval.py": {
-    "mtime": 1798179791.1729589,
-    "seen": 1798179848.021467,
-    "ast_hash": "58bafb1a2bfc635b165e3bca36bc8e52",
+    "mtime": 1798192393.07576,
+    "seen": 1798192682.96994,
+    "ast_hash": "fb6f55a43467612608c9baa6a9f894bd",
     "semantic_hash": ""
   },
   "tests/evals/tool_eval_dataset.json": {
@@ -150,81 +150,81 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798179303.338915,
-    "seen": 1798179848.0214841,
-    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "mtime": 1798193968.677067,
+    "seen": 1798195474.680873,
+    "ast_hash": "aada5fc4852caf16926705d90fae9cdf",
     "semantic_hash": ""
   },
   "client/index.html": {
-    "mtime": 1798179684.0668488,
-    "seen": 1798179848.0214865,
-    "ast_hash": "5e5a21d2d6e2b91e2639bd962334b0da",
+    "mtime": 1798194624.7756124,
+    "seen": 1798195474.6809042,
+    "ast_hash": "dd2faafb32899417aba4afdc19a835cb",
     "semantic_hash": ""
   },
   "app/lib/core/api_client.dart": {
-    "mtime": 1798180005.9461873,
-    "seen": 1798180073.9420931,
-    "ast_hash": "c146e2b66ef5e2b11fe9a641d3d1e289",
+    "mtime": 1798195279.6046479,
+    "seen": 1798195474.6621664,
+    "ast_hash": "9da3a9f97c88168679dd6ad4c076c4cf",
     "semantic_hash": ""
   },
   "app/lib/core/secure_storage.dart": {
-    "mtime": 1798180005.8781867,
-    "seen": 1798180073.942107,
-    "ast_hash": "58e1c6747b767e84dabb20f28b79fd6d",
+    "mtime": 1798191769.9799752,
+    "seen": 1798192682.966025,
+    "ast_hash": "ccc622670a272eac678f88e4ac86fa9b",
     "semantic_hash": ""
   },
   "app/lib/features/approvals/approval_card.dart": {
-    "mtime": 1798180006.0611885,
-    "seen": 1798180073.942112,
-    "ast_hash": "6752abbda3a2018025ceb1df33a60990",
+    "mtime": 1798194829.508897,
+    "seen": 1798195474.6622787,
+    "ast_hash": "17ebd13855a59346c7ccb412b4dab7fe",
     "semantic_hash": ""
   },
   "app/lib/features/chat/chat_screen.dart": {
-    "mtime": 1798180384.7612872,
-    "seen": 1798180569.01731,
-    "ast_hash": "fa884cd78435416492a1a1e954510af1",
+    "mtime": 1798194844.6910625,
+    "seen": 1798195474.6622856,
+    "ast_hash": "8efb12e63c7f18ad9ff5708156b7c12c",
     "semantic_hash": ""
   },
   "app/lib/features/knowledge/knowledge_drawer.dart": {
-    "mtime": 1798180006.2421904,
-    "seen": 1798180073.9421206,
-    "ast_hash": "0d9d393eb8a712c60799ea33ac4afbcc",
+    "mtime": 1798191791.2762108,
+    "seen": 1798192682.9661424,
+    "ast_hash": "90d68f19c0563f120c2a6aded8f6979d",
     "semantic_hash": ""
   },
   "app/lib/features/settings/settings_sheet.dart": {
-    "mtime": 1798180006.304191,
-    "seen": 1798180073.9421241,
-    "ast_hash": "3356ebe7ea133ab14fad8a31c42c79fb",
+    "mtime": 1798195289.9847546,
+    "seen": 1798195474.662722,
+    "ast_hash": "7df761e2d42f6db93c21f6efe8d5d53d",
     "semantic_hash": ""
   },
   "app/lib/main.dart": {
-    "mtime": 1798180006.4651928,
-    "seen": 1798180073.9421282,
-    "ast_hash": "3281d13458d65c2f0f65e3fdf3eec13c",
+    "mtime": 1798194831.1469147,
+    "seen": 1798195474.6628373,
+    "ast_hash": "31ac9048d2aea051bff84a2aff84161d",
     "semantic_hash": ""
   },
   "app/pubspec.yaml": {
-    "mtime": 1798180384.5692856,
-    "seen": 1798180569.0180933,
-    "ast_hash": "2cedb598ca3b0f6d6c5f2e2a64d4f3e1",
+    "mtime": 1798193013.3376918,
+    "seen": 1798195474.6630304,
+    "ast_hash": "c0f63918feae58716c6698481a250e8b",
     "semantic_hash": ""
   },
   "app/test/widget_test.dart": {
-    "mtime": 1798180006.5211933,
-    "seen": 1798180073.942135,
-    "ast_hash": "7921827c0290a41722530a74baf066bd",
+    "mtime": 1798195279.7876496,
+    "seen": 1798195474.6630344,
+    "ast_hash": "57b3e6aa1eadb89a07a6ac336047455b",
     "semantic_hash": ""
   },
   "liteagent/agent/event_bus.py": {
-    "mtime": 1798179964.976762,
-    "seen": 1798180073.9426122,
-    "ast_hash": "cc0eff1961f74671350ef43c5447dca8",
+    "mtime": 1798191358.9783335,
+    "seen": 1798192682.9667306,
+    "ast_hash": "3c5c323390ba0ac3e9605c5ef73b4130",
     "semantic_hash": ""
   },
   "liteagent/agent/router.py": {
-    "mtime": 1798179964.9207613,
-    "seen": 1798180073.9426193,
-    "ast_hash": "98cfe98f4c8b7841069e1edb96ee2a26",
+    "mtime": 1798191467.7445838,
+    "seen": 1798192682.9668252,
+    "ast_hash": "e656766c391d43068664eb68de88689e",
     "semantic_hash": ""
   },
   "liteagent/api/events.py": {
@@ -240,9 +240,9 @@
     "semantic_hash": ""
   },
   "liteagent/api/tools.py": {
-    "mtime": 1798179979.5979137,
-    "seen": 1798180073.943063,
-    "ast_hash": "4eb455b26bc98131dd173b0eea08836e",
+    "mtime": 1798190172.042994,
+    "seen": 1798191125.014043,
+    "ast_hash": "c5b580c7680b03eba8f84931ce303ff2",
     "semantic_hash": ""
   },
   "liteagent/rag/__init__.py": {
@@ -252,15 +252,15 @@
     "semantic_hash": ""
   },
   "liteagent/rag/chunker.py": {
-    "mtime": 1798179944.9085536,
-    "seen": 1798180073.9430838,
-    "ast_hash": "925a71cbc0640dbe7fb2ff24abc74e23",
+    "mtime": 1798190905.542818,
+    "seen": 1798191125.0145261,
+    "ast_hash": "eba376294229a5a221454300758171a3",
     "semantic_hash": ""
   },
   "liteagent/rag/embedder.py": {
-    "mtime": 1798179944.9715543,
-    "seen": 1798180073.9430869,
-    "ast_hash": "aff61fd6d540709786ab8000e4ba8428",
+    "mtime": 1798193248.2076054,
+    "seen": 1798195474.6651456,
+    "ast_hash": "a866347be4718613b3579942ac6c9f48",
     "semantic_hash": ""
   },
   "liteagent/rag/extractor.py": {
@@ -270,9 +270,9 @@
     "semantic_hash": ""
   },
   "liteagent/rag/store.py": {
-    "mtime": 1798179945.0295548,
-    "seen": 1798180073.9430926,
-    "ast_hash": "025e08b51a8c55ef0b082c514dba15c1",
+    "mtime": 1798190905.5998187,
+    "seen": 1798191125.0146258,
+    "ast_hash": "256aba130641fd64a04acd18002f5bf2",
     "semantic_hash": ""
   },
   "mcp_servers/rag_search.py": {
@@ -288,9 +288,9 @@
     "semantic_hash": ""
   },
   "tests/test_rag_hybrid.py": {
-    "mtime": 1798180024.9743848,
-    "seen": 1798180073.9440033,
-    "ast_hash": "fd4011a85ca713628c7c83f5bd5baa9c",
+    "mtime": 1798191019.646267,
+    "seen": 1798191125.0166025,
+    "ast_hash": "f7fa7f930d249e0f3d3974a981a11608",
     "semantic_hash": ""
   },
   "tests/test_router.py": {
@@ -306,27 +306,27 @@
     "semantic_hash": ""
   },
   "app/lib/features/offline/local_llm.dart": {
-    "mtime": 1798180121.3893862,
-    "seen": 1798180232.184589,
-    "ast_hash": "40a519681dbd4148507a991ad55bf1dd",
+    "mtime": 1798191770.066976,
+    "seen": 1798192682.9662533,
+    "ast_hash": "980d83a74cb8c01fb3562870389b473b",
     "semantic_hash": ""
   },
   "app/lib/features/offline/task_queue.dart": {
-    "mtime": 1798180121.4713871,
-    "seen": 1798180232.1845925,
-    "ast_hash": "d1ec47aeb24af35c3fd6d946a9185afc",
+    "mtime": 1798191770.0959764,
+    "seen": 1798192682.9662569,
+    "ast_hash": "5465c0ab804be5430f0eb7d75c95ae8e",
     "semantic_hash": ""
   },
   "deploy/backup_db.sh": {
-    "mtime": 1798180141.2605214,
-    "seen": 1798180232.18492,
-    "ast_hash": "b80b3b1391bbec706c5ba692046c38ea",
+    "mtime": 1798192090.1974843,
+    "seen": 1798192682.9663684,
+    "ast_hash": "b7c153b4dfdeefcb953e044933a3730a",
     "semantic_hash": ""
   },
   "liteagent/api/voice.py": {
-    "mtime": 1798180186.708826,
-    "seen": 1798180232.1863725,
-    "ast_hash": "cdd9bb356af54b399c6649f3543852b1",
+    "mtime": 1798192090.1634839,
+    "seen": 1798192682.9677455,
+    "ast_hash": "5dacbab53b5cb123c4a12f74dc1ac074",
     "semantic_hash": ""
   },
   "liteagent/voice/__init__.py": {
@@ -348,9 +348,9 @@
     "semantic_hash": ""
   },
   "mcp_servers/sandbox_shell.py": {
-    "mtime": 1798180186.7598264,
-    "seen": 1798180232.187412,
-    "ast_hash": "cf043ae1260ec6fe6ba16183c7165c89",
+    "mtime": 1798192208.8577714,
+    "seen": 1798192682.9694848,
+    "ast_hash": "387facfd7b5d9a44398abdac2ddd4e5f",
     "semantic_hash": ""
   },
   "tests/evals/golden_30_tasks.json": {
@@ -360,69 +360,69 @@
     "semantic_hash": ""
   },
   "tests/soak_test.py": {
-    "mtime": 1798180165.0696793,
-    "seen": 1798180232.1878998,
-    "ast_hash": "b52203592eeff270fa0daba261fa9abb",
+    "mtime": 1798192506.90738,
+    "seen": 1798192682.970036,
+    "ast_hash": "eb1bf59c1544c8edea33aa57b7254ca5",
     "semantic_hash": ""
   },
   "tests/test_redteam_injection.py": {
-    "mtime": 1798180164.9216783,
-    "seen": 1798180232.1882596,
-    "ast_hash": "03502a1153f6b72c41683f69d8fb25e0",
+    "mtime": 1798192382.1906426,
+    "seen": 1798192682.9707134,
+    "ast_hash": "cb0ac26b7914f83caad06e72491d56cc",
     "semantic_hash": ""
   },
   "tests/test_sandbox_shell.py": {
-    "mtime": 1798180164.857678,
-    "seen": 1798180232.1883583,
-    "ast_hash": "fa34cccb4ecae4362ce5a9f5737d2ed1",
+    "mtime": 1798192100.8566,
+    "seen": 1798192682.9708076,
+    "ast_hash": "0f9dc3287785ee4ff6732ee27e2db776",
     "semantic_hash": ""
   },
   "deploy/watch_model_upgrade.py": {
-    "mtime": 1798180430.6246514,
-    "seen": 1798180569.0182974,
-    "ast_hash": "20f3e8196f0eab5792a542bb5134ba05",
+    "mtime": 1798195303.3808923,
+    "seen": 1798195474.6633039,
+    "ast_hash": "a5116e419c332508d2c2aea144d0a9e7",
     "semantic_hash": ""
   },
   "liteagent/api/memory.py": {
-    "mtime": 1798180341.1929493,
-    "seen": 1798180569.0191908,
-    "ast_hash": "2c838d6709768c9a308638834c20af21",
+    "mtime": 1798192736.4026935,
+    "seen": 1798195474.6644337,
+    "ast_hash": "1679634bb5feb78553dd4b1209d536ba",
     "semantic_hash": ""
   },
   "liteagent/api/metrics.py": {
-    "mtime": 1798180384.3102837,
-    "seen": 1798180569.0191948,
-    "ast_hash": "f0da2cf81c6b587afe1cdc0b783cd94c",
+    "mtime": 1798195257.0354154,
+    "seen": 1798195474.6644375,
+    "ast_hash": "c5dd86fa81256652331d92639025450e",
     "semantic_hash": ""
   },
   "liteagent/memory/__init__.py": {
-    "mtime": 1798180340.8569467,
-    "seen": 1798180569.0195937,
-    "ast_hash": "7eb1953340f94b7d6bd99f27790cfc34",
+    "mtime": 1798192774.5689466,
+    "seen": 1798195474.664945,
+    "ast_hash": "c2a619ca371ee4af12d284761c593cc9",
     "semantic_hash": ""
   },
   "liteagent/memory/extractor.py": {
-    "mtime": 1798180340.9769478,
-    "seen": 1798180569.019597,
-    "ast_hash": "25f63c7e2f9322ccb9efa8a569eb425d",
+    "mtime": 1798192874.3996453,
+    "seen": 1798195474.664948,
+    "ast_hash": "15c71968d9aa87c03876b1e815977c73",
     "semantic_hash": ""
   },
   "liteagent/memory/store.py": {
-    "mtime": 1798180341.1019487,
-    "seen": 1798180569.0196002,
-    "ast_hash": "e753aa023812145daba47411220f9b47",
+    "mtime": 1798192736.3606932,
+    "seen": 1798195474.6649513,
+    "ast_hash": "c77f8481040f4f8b7ccfd609dc96b14c",
     "semantic_hash": ""
   },
   "liteagent/scheduler/__init__.py": {
-    "mtime": 1798180363.7671235,
-    "seen": 1798180569.0201027,
-    "ast_hash": "0cde25956efcef53a25936292ec70b3f",
+    "mtime": 1798192998.6255774,
+    "seen": 1798195474.6653337,
+    "ast_hash": "27b780d991f0e1fd1889cc5f540ec635",
     "semantic_hash": ""
   },
   "liteagent/scheduler/engine.py": {
-    "mtime": 1798180430.6396515,
-    "seen": 1798180569.0201066,
-    "ast_hash": "c8f8c627975c6c19397ad10c76fca78c",
+    "mtime": 1798192998.5865772,
+    "seen": 1798195474.6653378,
+    "ast_hash": "7fdee0230227d8c5179a6dc82465f548",
     "semantic_hash": ""
   },
   "liteagent/vision/__init__.py": {
@@ -432,27 +432,27 @@
     "semantic_hash": ""
   },
   "liteagent/vision/preprocess.py": {
-    "mtime": 1798180383.9402807,
-    "seen": 1798180569.0202096,
-    "ast_hash": "58c813b5a13b506ac859fef9eb0baf0a",
+    "mtime": 1798195256.8724139,
+    "seen": 1798195474.665615,
+    "ast_hash": "ce7befb31268734fca68f8652a9ebf38",
     "semantic_hash": ""
   },
   "tests/test_memory_crud.py": {
-    "mtime": 1798180407.2344646,
-    "seen": 1798180569.0217116,
-    "ast_hash": "c6814e985e06bb29fbc4c1d3b3e4c133",
+    "mtime": 1798192803.7301455,
+    "seen": 1798195474.6673484,
+    "ast_hash": "10ef93dcc3d04924bc509a8e26edb407",
     "semantic_hash": ""
   },
   "tests/test_scheduler_hitl.py": {
-    "mtime": 1798180430.6516516,
-    "seen": 1798180569.0220826,
-    "ast_hash": "1c68cad22cc3775e8c9e3643dd695d40",
+    "mtime": 1798193036.3528721,
+    "seen": 1798195474.6677704,
+    "ast_hash": "f767056e788e9da51e6b77babcd89746",
     "semantic_hash": ""
   },
   "tests/test_vision_pipeline.py": {
-    "mtime": 1798180507.1582763,
-    "seen": 1798180569.0221765,
-    "ast_hash": "912881efd94d773b383152a1c47d2ff5",
+    "mtime": 1798195290.1057558,
+    "seen": 1798195474.6678574,
+    "ast_hash": "af30d1d2f883f17dee1957692e93d8fc",
     "semantic_hash": ""
   },
   ".agents/skills/advising-pydantic-ai-repos/agents/openai.yaml": {
@@ -1257,6 +1257,564 @@
     "mtime": 1798173967.9004714,
     "seen": 1798182800.1914372,
     "ast_hash": "8ac9ed04faac407bf985d17077739d28",
+    "semantic_hash": ""
+  },
+  "liteagent/logging_config.py": {
+    "mtime": 1798189537.7870154,
+    "seen": 1798191125.0141492,
+    "ast_hash": "90d0cc4a8abb6a973b146644cc159360",
+    "semantic_hash": ""
+  },
+  "tests/evals/rag_eval_dataset.json": {
+    "mtime": 1798190919.0419922,
+    "seen": 1798191125.015979,
+    "ast_hash": "1d3a2e82c1aa7131c5a1d2ace6f7d0f2",
+    "semantic_hash": ""
+  },
+  "tests/test_agent_runtime_stream.py": {
+    "mtime": 1798190064.221959,
+    "seen": 1798191125.0162506,
+    "ast_hash": "c2152b32dc134261d41456ce41a02b90",
+    "semantic_hash": ""
+  },
+  "tests/test_api_sessions.py": {
+    "mtime": 1798189582.2764232,
+    "seen": 1798191125.0162547,
+    "ast_hash": "6056e5d9f3f8a4e3e0ca69209e6a00a4",
+    "semantic_hash": ""
+  },
+  "tests/test_mcp_hitl.py": {
+    "mtime": 1798190487.2088819,
+    "seen": 1798191125.0165133,
+    "ast_hash": "2f436606338d54c030f497977e525ffd",
+    "semantic_hash": ""
+  },
+  "app/lib/features/voice/voice_controller.dart": {
+    "mtime": 1798192090.2354846,
+    "seen": 1798192682.9662638,
+    "ast_hash": "1af8dd333a1799374e8e0aed0e5ac12e",
+    "semantic_hash": ""
+  },
+  "deploy/setup_tailscale.sh": {
+    "mtime": 1798191375.1335206,
+    "seen": 1798192682.9663718,
+    "ast_hash": "1e0686c4e3c1bcf536ce23be114bc24d",
+    "semantic_hash": ""
+  },
+  "tests/test_routing_and_sync.py": {
+    "mtime": 1798191384.2096255,
+    "seen": 1798192682.9708035,
+    "ast_hash": "57dccabc269ec83594ad1f90e72b0843",
+    "semantic_hash": ""
+  },
+  "tests/test_voice_api.py": {
+    "mtime": 1798192100.8856006,
+    "seen": 1798192682.9710677,
+    "ast_hash": "34c4db1df2e4dae064d8a404477258a9",
+    "semantic_hash": ""
+  },
+  "app/analysis_options.yaml": {
+    "mtime": 1798193885.2282934,
+    "seen": 1798195474.6621315,
+    "ast_hash": "fdfe9ebc9dd8cfb3ddb637e388266802",
+    "semantic_hash": ""
+  },
+  "app/android/app/build.gradle.kts": {
+    "mtime": 1798193885.1432927,
+    "seen": 1798195474.6621356,
+    "ast_hash": "74a1d0bccdceef1e06624aaa6f7ba84a",
+    "semantic_hash": ""
+  },
+  "app/android/app/src/main/kotlin/com/example/liteagent_app/MainActivity.kt": {
+    "mtime": 1798193885.1412926,
+    "seen": 1798195474.6621392,
+    "ast_hash": "1d55f9e464cd3786f0202117575277ac",
+    "semantic_hash": ""
+  },
+  "app/android/build.gradle.kts": {
+    "mtime": 1798193885.1392925,
+    "seen": 1798195474.6621425,
+    "ast_hash": "f11f360aed44d4f6871b398346af14f0",
+    "semantic_hash": ""
+  },
+  "app/android/settings.gradle.kts": {
+    "mtime": 1798193885.0302916,
+    "seen": 1798195474.6621454,
+    "ast_hash": "e3c8599dbeaeb3c1a727817f77120f78",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/AppDelegate.swift": {
+    "mtime": 1798193885.1802928,
+    "seen": 1798195474.6621482,
+    "ast_hash": "2bd8469f2a4b701ff582f6574e58b13c",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json": {
+    "mtime": 1798193885.166293,
+    "seen": 1798195474.662151,
+    "ast_hash": "c3cdf9688b604d14f2e76a8287e16167",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json": {
+    "mtime": 1798193885.1602926,
+    "seen": 1798195474.6621542,
+    "ast_hash": "770f4f65e02ca2fc57f46f4f4148d15d",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Runner-Bridging-Header.h": {
+    "mtime": 1798193885.182293,
+    "seen": 1798195474.6621568,
+    "ast_hash": "e07862ac930ed4d8479185d52c6cc66d",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/SceneDelegate.swift": {
+    "mtime": 1798193885.179293,
+    "seen": 1798195474.6621597,
+    "ast_hash": "748d701e783e68faf618c00464257a19",
+    "semantic_hash": ""
+  },
+  "app/ios/RunnerTests/RunnerTests.swift": {
+    "mtime": 1798193885.1452925,
+    "seen": 1798195474.6621625,
+    "ast_hash": "322a0f9052c011ff414233989b91d08b",
+    "semantic_hash": ""
+  },
+  "app/lib/features/automation/jobs_screen.dart": {
+    "mtime": 1798194325.9234154,
+    "seen": 1798195474.6622822,
+    "ast_hash": "da3c7c18b5ae13c0002fa6058159103c",
+    "semantic_hash": ""
+  },
+  "app/lib/features/memory/memory_screen.dart": {
+    "mtime": 1798192774.6829474,
+    "seen": 1798195474.662401,
+    "ast_hash": "592d82ea3c1c256064ddf994acae60b0",
+    "semantic_hash": ""
+  },
+  "app/lib/features/share_intent/share_handler.dart": {
+    "mtime": 1798195279.6826487,
+    "seen": 1798195474.6627262,
+    "ast_hash": "1d55125a807e83d144708bf3000c926d",
+    "semantic_hash": ""
+  },
+  "app/linux/flutter/generated_plugin_registrant.cc": {
+    "mtime": 1798193892.0283563,
+    "seen": 1798195474.6628408,
+    "ast_hash": "e51606128f6c2595af1393720bb05539",
+    "semantic_hash": ""
+  },
+  "app/linux/flutter/generated_plugin_registrant.h": {
+    "mtime": 1798193892.0273561,
+    "seen": 1798195474.6628447,
+    "ast_hash": "d295462c9da9f7fef22dc86c34492318",
+    "semantic_hash": ""
+  },
+  "app/linux/runner/main.cc": {
+    "mtime": 1798193885.2242932,
+    "seen": 1798195474.6628475,
+    "ast_hash": "0643b8609698e96b3abd63c210361a87",
+    "semantic_hash": ""
+  },
+  "app/linux/runner/my_application.cc": {
+    "mtime": 1798193885.2202933,
+    "seen": 1798195474.6628504,
+    "ast_hash": "0aed2525a1d69eb99aa5d9253b08a99b",
+    "semantic_hash": ""
+  },
+  "app/linux/runner/my_application.h": {
+    "mtime": 1798193885.2182932,
+    "seen": 1798195474.662853,
+    "ast_hash": "326a85d68857137fdfe8698a0c071baf",
+    "semantic_hash": ""
+  },
+  "app/macos/Flutter/GeneratedPluginRegistrant.swift": {
+    "mtime": 1798193892.0453565,
+    "seen": 1798195474.6628559,
+    "ast_hash": "126abd887c428803129ff0b67498bdcf",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/AppDelegate.swift": {
+    "mtime": 1798193885.0992923,
+    "seen": 1798195474.6628587,
+    "ast_hash": "2a7411ae3e7c6715525b94b6f8d2e80b",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json": {
+    "mtime": 1798193885.0932922,
+    "seen": 1798195474.6628618,
+    "ast_hash": "5bd47c3ef1d1a261037c87fb3ddb9cfd",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/MainFlutterWindow.swift": {
+    "mtime": 1798193885.084292,
+    "seen": 1798195474.6628652,
+    "ast_hash": "4a747b1f256d62a2bbb79bd976891eb5",
+    "semantic_hash": ""
+  },
+  "app/macos/RunnerTests/RunnerTests.swift": {
+    "mtime": 1798193885.077292,
+    "seen": 1798195474.6630247,
+    "ast_hash": "121ee020dbf66441490011536d767dfa",
+    "semantic_hash": ""
+  },
+  "app/web/manifest.json": {
+    "mtime": 1798193885.0192914,
+    "seen": 1798195474.663038,
+    "ast_hash": "4061f4c5166e7ecd730ca6f986b8a961",
+    "semantic_hash": ""
+  },
+  "app/windows/flutter/generated_plugin_registrant.cc": {
+    "mtime": 1798193892.0363564,
+    "seen": 1798195474.6630418,
+    "ast_hash": "abf3006978595decef5de781845ed71e",
+    "semantic_hash": ""
+  },
+  "app/windows/flutter/generated_plugin_registrant.h": {
+    "mtime": 1798193892.0353563,
+    "seen": 1798195474.6630447,
+    "ast_hash": "0ea33875f9f8e118f9c2ded03e2e2835",
+    "semantic_hash": ""
+  },
+  "app/windows/runner/flutter_window.cpp": {
+    "mtime": 1798193885.2392936,
+    "seen": 1798195474.663048,
+    "ast_hash": "9b92b95a9eecce25e3e9d356688d0cb6",
+    "semantic_hash": ""
+  },
+  "app/windows/runner/flutter_window.h": {
+    "mtime": 1798193885.2482936,
+    "seen": 1798195474.6630516,
+    "ast_hash": "79bea736711adda00c49419a39a4a0b4",
+    "semantic_hash": ""
+  },
+  "app/windows/runner/main.cpp": {
+    "mtime": 1798193885.2452936,
+    "seen": 1798195474.663055,
+    "ast_hash": "15ee266c5c51a4923dba26e5e6333b55",
+    "semantic_hash": ""
+  },
+  "app/windows/runner/resource.h": {
+    "mtime": 1798193885.2562935,
+    "seen": 1798195474.6630578,
+    "ast_hash": "c8f809a4f8d3f2f625e358fd90f72fee",
+    "semantic_hash": ""
+  },
+  "app/windows/runner/utils.cpp": {
+    "mtime": 1798193885.2462935,
+    "seen": 1798195474.663061,
+    "ast_hash": "e56aa0d1b2e1b995000d67e8e069b83f",
+    "semantic_hash": ""
+  },
+  "app/windows/runner/utils.h": {
+    "mtime": 1798193885.2582936,
+    "seen": 1798195474.663064,
+    "ast_hash": "c741fb9cddbf3a62f4688b6cca39ddcc",
+    "semantic_hash": ""
+  },
+  "app/windows/runner/win32_window.cpp": {
+    "mtime": 1798193885.2362936,
+    "seen": 1798195474.663067,
+    "ast_hash": "928e86a2be27eca688669dce6c9177d9",
+    "semantic_hash": ""
+  },
+  "app/windows/runner/win32_window.h": {
+    "mtime": 1798193885.2592936,
+    "seen": 1798195474.6630704,
+    "ast_hash": "5a4cf051798d7e6931ee0405a4523c8f",
+    "semantic_hash": ""
+  },
+  "deploy/docker-compose.hub.yml": {
+    "mtime": 1798195257.2714179,
+    "seen": 1798195474.6631987,
+    "ast_hash": "f59d9ce1bea8bbc574abdca934006206",
+    "semantic_hash": ""
+  },
+  "liteagent/api/jobs.py": {
+    "mtime": 1798192998.6735778,
+    "seen": 1798195474.6644287,
+    "ast_hash": "e5208dc5ea520471b193e10c33cbe7dd",
+    "semantic_hash": ""
+  },
+  "liteagent/scheduler/notifications.py": {
+    "mtime": 1798192998.5355768,
+    "seen": 1798195474.6653419,
+    "ast_hash": "904ae5104ee85ee0a693af2605f5ed30",
+    "semantic_hash": ""
+  },
+  "tests/test_metrics_and_upgrade.py": {
+    "mtime": 1798195303.5818944,
+    "seen": 1798195474.667353,
+    "ast_hash": "b4e3ac2526d995ecddc855db0f4206cb",
+    "semantic_hash": ""
+  },
+  "FEATURES.md": {
+    "mtime": 1798194009.3754458,
+    "seen": 1798195474.6808634,
+    "ast_hash": "040f99fd23003d92fb21b8ff9aaf1820",
+    "semantic_hash": ""
+  },
+  "app/README.md": {
+    "mtime": 1798193885.0252914,
+    "seen": 1798195474.6808765,
+    "ast_hash": "e782858c99ceb5aee677f0cf73af0da2",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md": {
+    "mtime": 1798193885.1582928,
+    "seen": 1798195474.6808798,
+    "ast_hash": "e175e436acacf76c814d83532d0b662c",
+    "semantic_hash": ""
+  },
+  "app/linux/CMakeLists.txt": {
+    "mtime": 1798193885.2262933,
+    "seen": 1798195474.6808832,
+    "ast_hash": "422816648cb22109ade45c27809e39f8",
+    "semantic_hash": ""
+  },
+  "app/linux/flutter/CMakeLists.txt": {
+    "mtime": 1798193885.2162933,
+    "seen": 1798195474.6808863,
+    "ast_hash": "46690fb8ffaf7d227d8bc4713f31140d",
+    "semantic_hash": ""
+  },
+  "app/linux/runner/CMakeLists.txt": {
+    "mtime": 1798193885.2222934,
+    "seen": 1798195474.6808891,
+    "ast_hash": "6d75431dc21756981b53a7494c836311",
+    "semantic_hash": ""
+  },
+  "app/web/index.html": {
+    "mtime": 1798193885.0042913,
+    "seen": 1798195474.680892,
+    "ast_hash": "05a6f0f338440846153fdd63ccbc11ff",
+    "semantic_hash": ""
+  },
+  "app/windows/CMakeLists.txt": {
+    "mtime": 1798193885.2612936,
+    "seen": 1798195474.680895,
+    "ast_hash": "8906bb5a87134bd68b0a03eadb2ac70b",
+    "semantic_hash": ""
+  },
+  "app/windows/flutter/CMakeLists.txt": {
+    "mtime": 1798193885.2312934,
+    "seen": 1798195474.6808977,
+    "ast_hash": "0c500410e3259a9a053797dc1c28070e",
+    "semantic_hash": ""
+  },
+  "app/windows/runner/CMakeLists.txt": {
+    "mtime": 1798193885.2432935,
+    "seen": 1798195474.6809006,
+    "ast_hash": "e99a99b5cc82a168fc557eb23b8d5a96",
+    "semantic_hash": ""
+  },
+  "app/android/app/src/main/res/mipmap-hdpi/ic_launcher.png": {
+    "mtime": 1798193885.0552917,
+    "seen": 1798195474.681218,
+    "ast_hash": "13e9c72ec37fac220397aa819fa1ef2d",
+    "semantic_hash": ""
+  },
+  "app/android/app/src/main/res/mipmap-mdpi/ic_launcher.png": {
+    "mtime": 1798193885.0532918,
+    "seen": 1798195474.6812222,
+    "ast_hash": "6270344430679711b81476e29878caa7",
+    "semantic_hash": ""
+  },
+  "app/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png": {
+    "mtime": 1798193885.0492916,
+    "seen": 1798195474.6812255,
+    "ast_hash": "a0a8db5985280b3679d99a820ae2db79",
+    "semantic_hash": ""
+  },
+  "app/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png": {
+    "mtime": 1798193885.0572917,
+    "seen": 1798195474.6812284,
+    "ast_hash": "afe1b655b9f32da22f9a4301bb8e6ba8",
+    "semantic_hash": ""
+  },
+  "app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png": {
+    "mtime": 1798193885.0422916,
+    "seen": 1798195474.6812313,
+    "ast_hash": "57838d52c318faff743130c3fcfae0c6",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png": {
+    "mtime": 1798193885.1742928,
+    "seen": 1798195474.6812344,
+    "ast_hash": "c785f8932297af4acd5f5ccb7630f01c",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png": {
+    "mtime": 1798193885.1732929,
+    "seen": 1798195474.6812375,
+    "ast_hash": "a2f8558fb1d42514111fbbb19fb67314",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png": {
+    "mtime": 1798193885.175293,
+    "seen": 1798195474.6812406,
+    "ast_hash": "2247a840b6ee72b8a069208af170e5b1",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png": {
+    "mtime": 1798193885.169293,
+    "seen": 1798195474.6812437,
+    "ast_hash": "1b3b1538136316263c7092951e923e9d",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png": {
+    "mtime": 1798193885.1712928,
+    "seen": 1798195474.6812465,
+    "ast_hash": "be8887071dd7ec39cb754d236aa9584f",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png": {
+    "mtime": 1798193885.176293,
+    "seen": 1798195474.6812499,
+    "ast_hash": "043119ef4faa026ff82bd03f241e5338",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png": {
+    "mtime": 1798193885.1642928,
+    "seen": 1798195474.681253,
+    "ast_hash": "2b1452c4c1bda6177b4fbbb832df217f",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png": {
+    "mtime": 1798193885.172293,
+    "seen": 1798195474.6812558,
+    "ast_hash": "2247a840b6ee72b8a069208af170e5b1",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png": {
+    "mtime": 1798193885.1642928,
+    "seen": 1798195474.6812587,
+    "ast_hash": "8245359312aea1b0d2412f79a07b0ca5",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png": {
+    "mtime": 1798193885.1682928,
+    "seen": 1798195474.6812615,
+    "ast_hash": "5b3c0902200ce596e9848f22e1f0fe0e",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png": {
+    "mtime": 1798193885.1772928,
+    "seen": 1798195474.6812644,
+    "ast_hash": "5b3c0902200ce596e9848f22e1f0fe0e",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png": {
+    "mtime": 1798193885.1702929,
+    "seen": 1798195474.6812673,
+    "ast_hash": "e419d22a37bc40ba185aca1acb6d4ac6",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png": {
+    "mtime": 1798193885.1772928,
+    "seen": 1798195474.6812696,
+    "ast_hash": "36c0d7a7132bdde18898ffdfcfcdc4d2",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png": {
+    "mtime": 1798193885.163293,
+    "seen": 1798195474.6812727,
+    "ast_hash": "643842917530acf4c5159ae851b0baf2",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png": {
+    "mtime": 1798193885.1732929,
+    "seen": 1798195474.6812756,
+    "ast_hash": "665cb5e3c5729da6d639d26eff47a503",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png": {
+    "mtime": 1798193885.1612928,
+    "seen": 1798195474.6812785,
+    "ast_hash": "978c1bee49d7ad5fc1a4d81099b13e18",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png": {
+    "mtime": 1798193885.1592927,
+    "seen": 1798195474.6812813,
+    "ast_hash": "978c1bee49d7ad5fc1a4d81099b13e18",
+    "semantic_hash": ""
+  },
+  "app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png": {
+    "mtime": 1798193885.1622927,
+    "seen": 1798195474.6812844,
+    "ast_hash": "978c1bee49d7ad5fc1a4d81099b13e18",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": {
+    "mtime": 1798193885.090292,
+    "seen": 1798195474.681287,
+    "ast_hash": "c9becc9105f8cabce934d20c7bfb6aac",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": {
+    "mtime": 1798193885.0962923,
+    "seen": 1798195474.68129,
+    "ast_hash": "3ded30823804caaa5ccc944067c54a36",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": {
+    "mtime": 1798193885.0942922,
+    "seen": 1798195474.681293,
+    "ast_hash": "8bf511604bc6ed0a6aeb380c5113fdcf",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png": {
+    "mtime": 1798193885.0912921,
+    "seen": 1798195474.6812959,
+    "ast_hash": "dfe2c93d1536ae02f085cc63faa3430e",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png": {
+    "mtime": 1798193885.095292,
+    "seen": 1798195474.6812987,
+    "ast_hash": "8e0ae58e362a6636bdfccbc04da2c58c",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png": {
+    "mtime": 1798193885.0912921,
+    "seen": 1798195474.6813018,
+    "ast_hash": "0ad44039155424738917502c69667699",
+    "semantic_hash": ""
+  },
+  "app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png": {
+    "mtime": 1798193885.092292,
+    "seen": 1798195474.6813047,
+    "ast_hash": "04e7b6ef05346c70b663ca1d97de3ad5",
+    "semantic_hash": ""
+  },
+  "app/web/favicon.png": {
+    "mtime": 1798193884.9832911,
+    "seen": 1798195474.681307,
+    "ast_hash": "5dcef449791fa27946b3d35ad8803796",
+    "semantic_hash": ""
+  },
+  "app/web/icons/Icon-192.png": {
+    "mtime": 1798193884.977291,
+    "seen": 1798195474.68131,
+    "ast_hash": "ac9a721a12bbc803b44f645561ecb1e1",
+    "semantic_hash": ""
+  },
+  "app/web/icons/Icon-512.png": {
+    "mtime": 1798193884.979291,
+    "seen": 1798195474.6813133,
+    "ast_hash": "96e752610906ba2a93c65f8abe1645f1",
+    "semantic_hash": ""
+  },
+  "app/web/icons/Icon-maskable-192.png": {
+    "mtime": 1798193884.9342906,
+    "seen": 1798195474.6813161,
+    "ast_hash": "c457ef57daa1d16f64b27b786ec2ea3c",
+    "semantic_hash": ""
+  },
+  "app/web/icons/Icon-maskable-512.png": {
+    "mtime": 1798193884.9802911,
+    "seen": 1798195474.681319,
+    "ast_hash": "301a7604d45b3e739efc881eb04896ea",
     "semantic_hash": ""
   }
 }

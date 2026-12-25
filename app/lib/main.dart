@@ -21,9 +21,27 @@ class LiteAgentApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF0EA5E9),
+      brightness: Brightness.dark,
+    );
     return MaterialApp(
       title: 'LiteAgent',
-      theme: ThemeData.dark(useMaterial3: true),
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: scheme,
+        scaffoldBackgroundColor: const Color(0xFF0B1120),
+        cardTheme: CardThemeData(
+          color: const Color(0xFF111827),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: const Color(0xFF111827),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
       home: ChatScreen(apiClient: apiClient, configStore: configStore),
     );
   }

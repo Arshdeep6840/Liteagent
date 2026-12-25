@@ -62,25 +62,40 @@ class _ApprovalCardState extends State<ApprovalCard> {
   Widget build(BuildContext context) {
     final mins = _remaining.inMinutes.remainder(60).toString().padLeft(2, '0');
     final secs = _remaining.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final tier = (widget.approval['risk_tier'] as num?)?.toInt() ?? 1;
+    final borderColor = tier >= 2 ? Colors.redAccent : Colors.amber;
     return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: borderColor, width: 1.2),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
+                Icon(Icons.shield_outlined, color: borderColor, size: 18),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'HITL Approval: ${widget.approval['tool_name']} (Tier ${widget.approval['risk_tier']})',
+                    'HITL Approval: ${widget.approval['tool_name']} (Tier $tier)',
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                Text('$mins:$secs'),
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text('$mins:$secs'),
+                ),
               ],
             ),
             const SizedBox(height: 8),
-            TextField(controller: _argsCtrl, maxLines: 4),
+            TextField(
+              controller: _argsCtrl,
+              maxLines: 4,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,

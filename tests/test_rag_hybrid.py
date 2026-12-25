@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -11,8 +12,47 @@ import httpx
 
 from liteagent.config import Settings
 from liteagent.db import Database
+from liteagent.rag.chunker import chunk_text
 from liteagent.rag.embedder import OllamaEmbedder
+from liteagent.rag.extractor import extract_text
 from liteagent.rag.store import RAGStore
+
+EVAL_DATASET_PATH = Path(__file__).resolve().parent / "evals" / "rag_eval_dataset.json"
+
+
+def _build_minimal_pdf(text: str) -> bytes:
+    """Build a valid single-page PDF containing `text` for pypdf extraction tests."""
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({escaped}) Tj ET".encode("latin-1")
+    objs = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        (
+            b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n"
+        ),
+        (
+            f"4 0 obj << /Length {len(stream)} >> stream\n".encode("ascii")
+            + stream
+            + b"\nendstream endobj\n"
+        ),
+        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+    ]
+    buf = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objs:
+        offsets.append(len(buf))
+        buf.extend(obj)
+    xref_pos = len(buf)
+    buf.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets[1:]:
+        buf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    buf.extend(
+        f"trailer << /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode(
+            "ascii"
+        )
+    )
+    return bytes(buf)
 
 
 def _deterministic_embed(texts: list[str], dim: int = 8) -> list[list[float]]:
@@ -129,6 +169,76 @@ async def test_background_queue_concurrency(tmp_path: Path) -> None:
                 break
             await asyncio.sleep(0.02)
         assert docs[0]["status"] == "ready"
+    finally:
+        await store.close()
+        await embedder.close()
+
+
+async def test_extractors_reindex_four_table_cascade_and_eval_recall(tmp_path: Path) -> None:
+    assert "torch" not in sys.modules
+    assert "sentence_transformers" not in sys.modules
+
+    # 1. Verify .md, .txt, .py, and generated .pdf extraction + no mid-word split
+    pdf_bytes = _build_minimal_pdf("LiteAgent PDF extraction works cleanly.")
+    assert "LiteAgent PDF extraction works cleanly." in extract_text("spec.pdf", pdf_bytes)
+    assert "def foo()" in extract_text("mod.py", b"def foo():\n    return 42\n")
+
+    long_line = " ".join(f"word{i}" for i in range(120))
+    chunks = chunk_text("long.txt", long_line, chunk_size_chars=220, overlap_ratio=0.15)
+    assert len(chunks) > 1
+    for c in chunks:
+        assert len(c["text"]) <= 220
+
+    # 2. Verify modified-file re-indexing & 4-table cascade delete
+    db = Database(tmp_path / "reindex.db", embedding_dim=8)
+    await db.initialize()
+    embedder = OllamaEmbedder(llm_base_url="http://127.0.0.1:11434/v1")
+
+    async def _fake_embed(texts: list[str]) -> list[list[float]]:
+        return _deterministic_embed(list(texts), dim=8)
+
+    embedder.embed_texts = _fake_embed  # type: ignore[method-assign]
+    settings = Settings(api_token="a" * 32, db_path=tmp_path / "reindex.db", embedding_dim=8)
+    store = RAGStore(settings=settings, db=db, embedder=embedder)
+    await store.start()
+    try:
+        d1 = await store.ingest_bytes("notes.md", b"# V1\nalpha_legacy_token\n")
+        d2 = await store.ingest_bytes("notes.md", b"# V2\nbeta_modern_token\n")
+        assert d2["id"] == d1["id"]
+        assert d2["skipped"] is False
+        assert not any(
+            "alpha_legacy_token" in r["text"]
+            for r in await store.search("alpha_legacy_token", top_k=5)
+        )
+        assert len(await store.search("beta_modern_token", top_k=5)) == 1
+
+        # Also ingest generated PDF
+        d_pdf = await store.ingest_bytes("spec.pdf", pdf_bytes)
+        assert d_pdf["status"] == "ready"
+
+        assert await db.delete_document(d1["id"]) is True
+        assert await db.delete_document(d_pdf["id"]) is True
+        async with db.connect() as conn:
+            for tbl in ("documents", "document_chunks", "chunks_fts", "chunk_embeddings"):
+                cnt = (await (await conn.execute(f"SELECT COUNT(*) FROM {tbl};")).fetchone())[0]
+                assert cnt == 0, f"Stale rows left in {tbl}"
+
+        # 3. Evaluate rag_eval_dataset.json (>= 85% top-5 recall, zero fabricated sources)
+        raw_ds = await asyncio.to_thread(EVAL_DATASET_PATH.read_text, encoding="utf-8")
+        dataset = json.loads(raw_ds)
+        valid_sources = {d["source_path"] for d in dataset["documents"]}
+        for doc in dataset["documents"]:
+            await store.ingest_bytes(doc["source_path"], doc["content"].encode("utf-8"))
+
+        hits = 0
+        for item in dataset["queries"]:
+            results = await store.search(item["query"], top_k=5)
+            sources = [r["source_path"] for r in results]
+            assert all(s in valid_sources for s in sources)
+            if item["expected_source"] in sources:
+                hits += 1
+        recall = hits / len(dataset["queries"])
+        assert recall >= 0.85, f"Top-5 RAG recall {recall:.2%} < 85%"
     finally:
         await store.close()
         await embedder.close()

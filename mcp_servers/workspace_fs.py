@@ -18,8 +18,9 @@ def _workspace_root() -> Path:
 
 @mcp.tool()
 def list_files(path: str = ".", max_entries: int = 100) -> str:
-    """List files and subdirectories inside the allowed workspace (Tier 0)."""
-    target = resolve_safe_path(path, _workspace_root())
+    """List files and subdirectories inside the workspace (use '.' for root, Tier 0)."""
+    normalized = "." if path in {"", "/"} else path
+    target = resolve_safe_path(normalized, _workspace_root())
     if not target.is_dir():
         raise NotADirectoryError(f"Directory not found: {path}")
     entries = sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))

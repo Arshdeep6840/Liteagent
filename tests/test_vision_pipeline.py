@@ -20,6 +20,15 @@ from tests.test_api_stream import TEST_TOKEN, _build_test_app
 
 
 def test_preprocess_image_strips_exif_downscales_and_enforces_10mb() -> None:
+    # Invalid MIME / non-image rejected
+    with pytest.raises(ValueError, match="Unsupported"):
+        preprocess_image(b"not an image")
+
+    gif_buf = io.BytesIO()
+    Image.new("RGB", (32, 32), color=(1, 2, 3)).save(gif_buf, format="GIF")
+    with pytest.raises(ValueError, match="Unsupported image format"):
+        preprocess_image(gif_buf.getvalue())
+
     # Oversized > 10 MB rejected
     with pytest.raises(ValueError, match="10 MB"):
         preprocess_image(b"x" * (10 * 1024 * 1024 + 1))
@@ -85,6 +94,11 @@ async def test_multimodal_chat_routes_to_vision_model_and_records_metrics(tmp_pa
             m_json = m.json()
             assert m_json["total_runs"] >= 1
             assert m_json["rss_mb"] < 300.0
+
+            # Confirm raw base64 image was NOT stored in SQLite messages.content
+            sess = (await app.state.db.list_sessions())[0]
+            msgs = await app.state.db.get_messages(sess["id"])
+            assert all(b64_img not in str(row["content"]) for row in msgs)
 
 
 async def test_watch_model_upgrade_benchmark() -> None:

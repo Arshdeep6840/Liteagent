@@ -97,12 +97,23 @@ async def test_sandbox_shell_network_block_timeout_and_output_cap(
     assert len(res["stdout"]) == 4000
 
     async def _fake_timeout(*argv: Any, **kwargs: Any) -> _FakeProc:
+        seen_calls.append((argv, dict(kwargs.get("env") or {})))
         return _FakeProc(stdout=b"", stderr=b"", rc=0, delay=5.0)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_timeout)
     timed = await run_shell_command("sleep 120", timeout_seconds=1.0)
     assert timed["timed_out"] is True
     assert timed["exit_code"] == -9
+    assert any(call[0][:3] == ("docker", "rm", "-f") for call in seen_calls)
+    assert "[UNTRUSTED_EXTERNAL_CONTENT" in timed["output"]
+
+    async def _missing_docker(*argv: Any, **kwargs: Any) -> Any:
+        raise FileNotFoundError("docker not found")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _missing_docker)
+    missing = await run_shell_command("ls")
+    assert missing["exit_code"] == -1
+    assert "unavailable" in missing["stderr"]
 
 
 async def test_sandbox_shell_mandatory_hitl_gate(tmp_path: Path) -> None:

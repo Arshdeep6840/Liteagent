@@ -11,6 +11,13 @@ class SseEvent {
   const SseEvent({required this.event, required this.data});
 }
 
+class SessionHistoryPage {
+  final List<Map<String, dynamic>> messages;
+  final List<Map<String, dynamic>> toolTraces;
+
+  const SessionHistoryPage({required this.messages, required this.toolTraces});
+}
+
 class LiteAgentApiClient {
   String baseUrl;
   String apiToken;
@@ -28,44 +35,64 @@ class LiteAgentApiClient {
   Future<Map<String, dynamic>> getHealth() async {
     final resp = await _client
         .get(Uri.parse('$_cleanBase/api/v1/health'))
-        .timeout(const Duration(seconds: 5));
+        .timeout(const Duration(seconds: 3));
     _ensureOk(resp);
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
 
-  Future<List<Map<String, dynamic>>> listSessions() async {
+  Future<List<Map<String, dynamic>>> listSessions({int limit = 50, int offset = 0}) async {
     final resp = await _client.get(
-      Uri.parse('$_cleanBase/api/v1/sessions'),
+      Uri.parse('$_cleanBase/api/v1/sessions?limit=$limit&offset=$offset'),
       headers: _authHeaders,
     );
     _ensureOk(resp);
     return (jsonDecode(resp.body) as List).cast<Map<String, dynamic>>();
   }
 
-  Future<List<Map<String, dynamic>>> listMessages(String sessionId) async {
+  Future<SessionHistoryPage> fetchSessionHistory(
+    String sessionId, {
+    int limit = 50,
+    int offset = 0,
+  }) async {
     final resp = await _client.get(
-      Uri.parse('$_cleanBase/api/v1/sessions/$sessionId/messages'),
+      Uri.parse('$_cleanBase/api/v1/sessions/$sessionId/messages?limit=$limit&offset=$offset'),
       headers: _authHeaders,
     );
     _ensureOk(resp);
     final decoded = jsonDecode(resp.body);
-    if (decoded is Map<String, dynamic> && decoded['messages'] is List) {
-      return (decoded['messages'] as List).cast<Map<String, dynamic>>();
+    if (decoded is Map<String, dynamic>) {
+      final msgs = (decoded['messages'] as List? ?? const []).cast<Map<String, dynamic>>();
+      final traces = (decoded['tool_traces'] as List? ?? const []).cast<Map<String, dynamic>>();
+      return SessionHistoryPage(messages: msgs, toolTraces: traces);
     }
-    return (decoded as List).cast<Map<String, dynamic>>();
+    return SessionHistoryPage(
+      messages: (decoded as List).cast<Map<String, dynamic>>(),
+      toolTraces: const [],
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> listMessages(
+    String sessionId, {
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final page = await fetchSessionHistory(sessionId, limit: limit, offset: offset);
+    return page.messages;
   }
 
   Stream<SseEvent> streamChat({
     required String prompt,
     String? sessionId,
     String? modelOverride,
+    List<String> images = const [],
   }) async* {
     final req = http.Request('POST', Uri.parse('$_cleanBase/api/v1/chat/stream'));
     req.headers.addAll({..._authHeaders, 'Content-Type': 'application/json'});
     req.body = jsonEncode({
       'prompt': prompt,
       'session_id': sessionId,
-      'model_override': modelOverride,
+      if (modelOverride != null && modelOverride.isNotEmpty) 'model_override': modelOverride,
+      if (images.isNotEmpty) 'images': images,
     });
     final streamed = await _client.send(req);
     if (streamed.statusCode != 200) {
@@ -156,10 +183,125 @@ class LiteAgentApiClient {
     _ensureOk(resp);
   }
 
+  Future<List<Map<String, dynamic>>> listMemories({String? category, bool? pinned}) async {
+    final params = <String, String>{};
+    if (category != null && category.isNotEmpty) params['category'] = category;
+    if (pinned != null) params['pinned'] = pinned.toString();
+    final uri = Uri.parse('$_cleanBase/api/v1/memory').replace(
+      queryParameters: params.isEmpty ? null : params,
+    );
+    final resp = await _client.get(uri, headers: _authHeaders);
+    _ensureOk(resp);
+    return (jsonDecode(resp.body) as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createMemory({
+    required String category,
+    required String content,
+    bool pinned = false,
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/memory'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'category': category, 'content': content, 'pinned': pinned}),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateMemory(
+    int id, {
+    String? category,
+    String? content,
+    bool? pinned,
+  }) async {
+    final resp = await _client.patch(
+      Uri.parse('$_cleanBase/api/v1/memory/$id'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        if (category != null) 'category': category,
+        if (content != null) 'content': content,
+        if (pinned != null) 'pinned': pinned,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<void> deleteMemory(int id) async {
+    final resp = await _client.delete(
+      Uri.parse('$_cleanBase/api/v1/memory/$id'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+  }
+
+  Future<List<Map<String, dynamic>>> listJobs() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/jobs'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return (jsonDecode(resp.body) as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createJob({
+    required String name,
+    required String cronExpr,
+    required String prompt,
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/jobs'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'name': name, 'cron_expr': cronExpr, 'prompt': prompt}),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateJob(String id, {bool? enabled}) async {
+    final resp = await _client.patch(
+      Uri.parse('$_cleanBase/api/v1/jobs/$id'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({if (enabled != null) 'enabled': enabled}),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<void> deleteJob(String id) async {
+    final resp = await _client.delete(
+      Uri.parse('$_cleanBase/api/v1/jobs/$id'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+  }
+
+  Future<Map<String, dynamic>> runJobNow(String id) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/jobs/$id/run'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getMetrics() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/metrics'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
   Stream<SseEvent> _parseSse(Stream<List<int>> byteStream) async* {
     String currentEvent = 'message';
     await for (final line in byteStream.transform(utf8.decoder).transform(const LineSplitter())) {
       final trimmed = line.trimRight();
+      if (trimmed.isEmpty || trimmed.startsWith(':')) {
+        continue;
+      }
       if (trimmed.startsWith('event:')) {
         currentEvent = trimmed.substring(6).trim();
       } else if (trimmed.startsWith('data:')) {

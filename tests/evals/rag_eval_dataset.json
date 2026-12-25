@@ -1,0 +1,46 @@
+{
+  "documents": [
+    {
+      "source_path": "docs/security.md",
+      "content": "# Path Sandboxing\nAll workspace file operations call resolve_safe_path to block parent traversal and symlink escapes.\n\n# Bearer Auth\nProtected routes validate Authorization headers using secrets.compare_digest."
+    },
+    {
+      "source_path": "src/router.py",
+      "content": "def select_model_tier(prompt: str, router_timeout_seconds: float = 2.0) -> str:\n    \"\"\"Route trivial greetings to fast_model and multi-step tool tasks to heavy_model.\"\"\"\n    return 'fast_model' if len(prompt) < 40 else 'heavy_model'\n"
+    },
+    {
+      "source_path": "docs/sync.txt",
+      "content": "Cross-device live synchronization uses SessionEventBus over SSE GET /api/v1/sessions/{id}/events.\nMobile clients reconnect cleanly after Tailscale Serve network drops."
+    },
+    {
+      "source_path": "docs/sandbox.md",
+      "content": "# Docker Tier 2 Isolation\nEphemeral containers run with --network=none, --read-only, --cap-drop=ALL, --pids-limit=64, and --memory=512m."
+    }
+  ],
+  "queries": [
+    {
+      "query": "resolve_safe_path symlink traversal",
+      "expected_source": "docs/security.md"
+    },
+    {
+      "query": "constant time token comparison",
+      "expected_source": "docs/security.md"
+    },
+    {
+      "query": "select_model_tier router_timeout_seconds",
+      "expected_source": "src/router.py"
+    },
+    {
+      "query": "how does mobile stay synced across devices",
+      "expected_source": "docs/sync.txt"
+    },
+    {
+      "query": "container memory limit pids-limit network none",
+      "expected_source": "docs/sandbox.md"
+    },
+    {
+      "query": "SessionEventBus SSE reconnect",
+      "expected_source": "docs/sync.txt"
+    }
+  ]
+}

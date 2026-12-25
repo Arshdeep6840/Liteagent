@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -15,6 +17,7 @@ class KnowledgeDrawer extends StatefulWidget {
 class _KnowledgeDrawerState extends State<KnowledgeDrawer> {
   List<Map<String, dynamic>> _docs = [];
   bool _loading = true;
+  Timer? _pollTimer;
 
   @override
   void initState() {
@@ -23,10 +26,20 @@ class _KnowledgeDrawerState extends State<KnowledgeDrawer> {
   }
 
   Future<void> _refresh() async {
-    setState(() => _loading = true);
+    if (mounted) setState(() => _loading = _docs.isEmpty);
     try {
       final docs = await widget.apiClient.listDocs();
-      if (mounted) setState(() => _docs = docs);
+      if (!mounted) return;
+      setState(() => _docs = docs);
+      final hasInFlight = docs.any(
+        (d) => d['status'] == 'pending' || d['status'] == 'indexing',
+      );
+      if (hasInFlight && _pollTimer == null) {
+        _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+      } else if (!hasInFlight) {
+        _pollTimer?.cancel();
+        _pollTimer = null;
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -38,6 +51,12 @@ class _KnowledgeDrawerState extends State<KnowledgeDrawer> {
     final f = res.files.first;
     await widget.apiClient.ingestFileBytes(filename: f.name, bytes: f.bytes!);
     await _refresh();
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
   }
 
   @override

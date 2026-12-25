@@ -1,0 +1,24 @@
+# Optional always-on Mini-Hub container for 24/7 home servers / mini-PCs.
+# Pair with:
+#   1. Ollama on host (127.0.0.1:11434) with OLLAMA_MAX_LOADED_MODELS=2
+#   2. Private tailnet HTTPS via: ./deploy/setup_tailscale.sh (tailscale serve --bg http://127.0.0.1:8000)
+
+services:
+  liteagent-hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.hub
+    container_name: liteagent-hub
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      LITEAGENT_HOST: 127.0.0.1
+      LITEAGENT_PORT: 8000
+      LITEAGENT_DB_PATH: /app/data/liteagent.db
+      LITEAGENT_WORKSPACE_ROOT: /app/workspace
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ../data:/app/data
+      - ../workspace:/app/workspace

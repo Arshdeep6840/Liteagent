@@ -96,9 +96,11 @@ async def test_memory_crud_dedup_cascade_and_injection(tmp_path: Path) -> None:
             )
             assert bad.status_code == 400
 
-            # Delete cascades memory_embeddings
+            # Delete cascades memory_embeddings (204) and missing returns 404
             d = await client.delete(f"/api/v1/memory/{mid}", headers=headers)
-            assert d.status_code == 200
+            assert d.status_code == 204
+            d_missing = await client.delete(f"/api/v1/memory/{mid}", headers=headers)
+            assert d_missing.status_code == 404
             async with db.connect() as conn:
                 cnt = (
                     await (
@@ -109,6 +111,34 @@ async def test_memory_crud_dedup_cascade_and_injection(tmp_path: Path) -> None:
                     ).fetchone()
                 )[0]
             assert cnt == 0
+
+            # Pinned priority + max-5 cap in recall_memories + q/pinned filters
+            topics = [
+                "alpha kubernetes cluster deployment",
+                "bravo rust cargo workspace build",
+                "charlie postgres relational vacuum tuning",
+                "delta tailscale wireguard mesh routing",
+                "echo flutter dart mobile widgets",
+                "foxtrot ollama local gguf quantization",
+                "golf docker rootless container isolation",
+            ]
+            for idx, topic in enumerate(topics):
+                await client.post(
+                    "/api/v1/memory",
+                    headers=headers,
+                    json={
+                        "category": "workflow",
+                        "content": topic,
+                        "pinned": idx == 0,
+                    },
+                )
+            pinned_list = (
+                await client.get("/api/v1/memory?pinned=true", headers=headers)
+            ).json()
+            assert len(pinned_list) == 1
+            recalled = await store.recall_memories("ollama gguf", limit=5)
+            assert len(recalled) == 5
+            assert recalled[0]["pinned"] is True
     finally:
         await embedder.close()
 
