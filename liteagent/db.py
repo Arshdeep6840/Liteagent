@@ -1,0 +1,1131 @@
+"""Async SQLite WAL + FTS5 + sqlite-vec persistence manager for LiteAgent."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import aiosqlite
+import sqlite_vec
+
+SCHEMA_STATEMENTS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        active_model TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK(role IN ('system', 'user', 'assistant', 'tool')),
+        content TEXT NOT NULL,
+        token_count INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS task_runs (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK(
+            status IN ('running', 'waiting_approval', 'completed', 'failed', 'cancelled')
+        ),
+        step_count INTEGER DEFAULT 0,
+        state_json TEXT,
+        started_at TEXT NOT NULL,
+        completed_at TEXT
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS tool_audit_log (
+        id TEXT PRIMARY KEY,
+        task_run_id TEXT NOT NULL REFERENCES task_runs(id) ON DELETE CASCADE,
+        tool_name TEXT NOT NULL,
+        risk_tier INTEGER NOT NULL CHECK(risk_tier IN (0, 1, 2)),
+        args_json TEXT NOT NULL,
+        approval_status TEXT NOT NULL CHECK(
+            approval_status IN ('auto', 'pending', 'approved', 'modified', 'rejected', 'timeout')
+        ),
+        output_preview TEXT,
+        duration_ms INTEGER,
+        created_at TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS tool_states (
+        tool_name TEXT PRIMARY KEY,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS approvals (
+        id TEXT PRIMARY KEY,
+        task_run_id TEXT NOT NULL REFERENCES task_runs(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        tool_name TEXT NOT NULL,
+        risk_tier INTEGER NOT NULL CHECK(risk_tier IN (0, 1, 2)),
+        args_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(
+            status IN ('pending', 'approved', 'modified', 'rejected', 'timeout')
+        ),
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS documents (
+        id TEXT PRIMARY KEY,
+        source_path TEXT NOT NULL UNIQUE,
+        content_hash TEXT NOT NULL,
+        chunk_count INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'ready' CHECK(
+            status IN ('pending', 'indexing', 'ready', 'failed')
+        ),
+        indexed_at TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS document_chunks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        metadata_json TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+        text,
+        content='document_chunks',
+        content_rowid='id'
+    );
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON document_chunks BEGIN
+        INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+    END;
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON document_chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    END;
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON document_chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.id, old.text);
+        INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+    END;
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS user_memories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL CHECK(
+            category IN ('preference', 'profile', 'project', 'constraint', 'fact')
+        ),
+        content TEXT NOT NULL,
+        source_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+        confidence REAL NOT NULL DEFAULT 1.0,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS scheduled_jobs (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        cron_expr TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+        max_tier_auto INTEGER NOT NULL DEFAULT 0 CHECK(max_tier_auto = 0),
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_run_at TEXT,
+        created_at TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS run_metrics (
+        id TEXT PRIMARY KEY,
+        task_run_id TEXT REFERENCES task_runs(id) ON DELETE CASCADE,
+        model TEXT NOT NULL,
+        route_stage TEXT NOT NULL,
+        ttft_ms REAL,
+        total_ms REAL NOT NULL,
+        step_count INTEGER NOT NULL DEFAULT 0,
+        first_attempt_valid INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+    );
+    """,
+)
+
+
+def build_vector_table_sql(embedding_dim: int = 768) -> str:
+    """Build idempotent sqlite-vec virtual table DDL with cosine distance metric."""
+    if not isinstance(embedding_dim, int) or embedding_dim < 1 or embedding_dim > 8192:
+        raise ValueError(f"embedding_dim must be between 1 and 8192, got {embedding_dim!r}")
+    return (
+        "CREATE VIRTUAL TABLE IF NOT EXISTS chunk_embeddings USING vec0("
+        "chunk_id INTEGER PRIMARY KEY, "
+        f"embedding FLOAT[{embedding_dim}] distance_metric=cosine"
+        ");"
+    )
+
+
+def build_memory_vector_table_sql(embedding_dim: int = 768) -> str:
+    """Build idempotent sqlite-vec virtual table DDL for user memories."""
+    if not isinstance(embedding_dim, int) or embedding_dim < 1 or embedding_dim > 8192:
+        raise ValueError(f"embedding_dim must be between 1 and 8192, got {embedding_dim!r}")
+    return (
+        "CREATE VIRTUAL TABLE IF NOT EXISTS memory_embeddings USING vec0("
+        "memory_id INTEGER PRIMARY KEY, "
+        f"embedding FLOAT[{embedding_dim}] distance_metric=cosine"
+        ");"
+    )
+
+
+def _sanitize_fts5_query(query_text: str) -> str:
+    tokens = re.findall(r"[A-Za-z0-9_]{2,}", query_text.lower())
+    seen: list[str] = []
+    for tok in tokens:
+        if tok not in seen:
+            seen.append(tok)
+        if len(seen) >= 10:
+            break
+    return " OR ".join(f'"{tok}"' for tok in seen) if seen else ""
+
+
+def utc_now_iso() -> str:
+    """Return an ISO-8601 UTC timestamp."""
+    return datetime.now(UTC).isoformat()
+
+
+class Database:
+    """Async aiosqlite manager enforcing WAL mode, sqlite-vec, and per-connection pragmas."""
+
+    def __init__(self, db_path: Path, embedding_dim: int = 768) -> None:
+        self.db_path = Path(db_path)
+        self.embedding_dim = embedding_dim
+        self.sqlite_vec_loaded = False
+        self.sqlite_vec_version: str | None = None
+
+    @asynccontextmanager
+    async def connect(self) -> AsyncIterator[aiosqlite.Connection]:
+        """Open a SQLite connection with foreign_keys=ON, busy_timeout=5000, and sqlite-vec."""
+        if self.db_path.parent and str(self.db_path.parent) != ".":
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+        async with aiosqlite.connect(self.db_path) as conn:
+            conn.row_factory = aiosqlite.Row
+            await conn.execute("PRAGMA foreign_keys = ON;")
+            await conn.execute("PRAGMA busy_timeout = 5000;")
+            await conn.enable_load_extension(True)
+            try:
+                await conn.load_extension(sqlite_vec.loadable_path())
+            finally:
+                await conn.enable_load_extension(False)
+            yield conn
+
+    async def initialize(self) -> str:
+        """Enable WAL mode at startup and create idempotent Phase 1 & 2 tables."""
+        async with self.connect() as conn:
+            await conn.execute("PRAGMA journal_mode = WAL;")
+            cursor = await conn.execute("PRAGMA journal_mode;")
+            row = await cursor.fetchone()
+            journal_mode = str(row[0]).lower() if row else "unknown"
+
+            vec_row = await (await conn.execute("SELECT vec_version();")).fetchone()
+            self.sqlite_vec_loaded = vec_row is not None
+            self.sqlite_vec_version = str(vec_row[0]) if vec_row else None
+
+            for stmt in SCHEMA_STATEMENTS:
+                await conn.execute(stmt)
+            await conn.execute(build_vector_table_sql(self.embedding_dim))
+            await conn.execute(build_memory_vector_table_sql(self.embedding_dim))
+            await conn.commit()
+        return journal_mode
+
+    async def create_session(self, title: str, active_model: str) -> dict[str, Any]:
+        """Create and return a new session row."""
+        session_id = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO sessions (id, title, active_model, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (session_id, title, active_model, now, now),
+            )
+            await conn.commit()
+        return {
+            "id": session_id,
+            "title": title,
+            "active_model": active_model,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    async def list_sessions(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
+        """List conversation sessions ordered by most recent update."""
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ? OFFSET ?;",
+                (limit, offset),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def get_session(self, session_id: str) -> dict[str, Any] | None:
+        """Fetch a single session by ID."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM sessions WHERE id = ?;", (session_id,))
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def add_message(
+        self,
+        session_id: str,
+        role: str,
+        content: str,
+        token_count: int = 0,
+    ) -> int:
+        """Insert a message for a session and return its integer ID."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                """
+                INSERT INTO messages (session_id, role, content, token_count, created_at)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (session_id, role, content, token_count, now),
+            )
+            await conn.execute(
+                "UPDATE sessions SET updated_at = ? WHERE id = ?;",
+                (now, session_id),
+            )
+            await conn.commit()
+            return int(cursor.lastrowid)
+
+    async def list_messages(self, session_id: str) -> list[dict[str, Any]]:
+        """List messages for a session ordered by insertion ID."""
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                "SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC;",
+                (session_id,),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def create_task_run(
+        self,
+        session_id: str,
+        status: str = "running",
+        state_json: str = "{}",
+    ) -> str:
+        """Insert a new task_runs record and return its ID."""
+        run_id = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO task_runs (
+                    id, session_id, status, step_count, state_json, started_at
+                )
+                VALUES (?, ?, ?, 0, ?, ?);
+                """,
+                (run_id, session_id, status, state_json, now),
+            )
+            await conn.commit()
+        return run_id
+
+    async def update_task_run(
+        self,
+        run_id: str,
+        *,
+        status: str,
+        step_count: int,
+        state_json: str = "{}",
+        completed: bool = False,
+    ) -> None:
+        """Update task run status, step count, and completion timestamp."""
+        completed_at = utc_now_iso() if completed else None
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                UPDATE task_runs
+                SET status = ?, step_count = ?, state_json = ?, completed_at = ?
+                WHERE id = ?;
+                """,
+                (status, step_count, state_json, completed_at, run_id),
+            )
+            await conn.commit()
+
+    async def log_tool_audit(
+        self,
+        *,
+        task_run_id: str,
+        tool_name: str,
+        risk_tier: int,
+        args_json: str,
+        approval_status: str,
+        output_preview: str | None = None,
+        duration_ms: int = 0,
+        audit_id: str | None = None,
+    ) -> str:
+        """Insert a tool_audit_log entry and return its ID."""
+        entry_id = audit_id or str(uuid4())
+        now = utc_now_iso()
+        preview = output_preview[:500] if output_preview else None
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO tool_audit_log (
+                    id, task_run_id, tool_name, risk_tier, args_json,
+                    approval_status, output_preview, duration_ms, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    entry_id,
+                    task_run_id,
+                    tool_name,
+                    risk_tier,
+                    args_json,
+                    approval_status,
+                    preview,
+                    duration_ms,
+                    now,
+                ),
+            )
+            await conn.commit()
+        return entry_id
+
+    async def update_tool_audit(
+        self,
+        audit_id: str,
+        *,
+        approval_status: str,
+        args_json: str | None = None,
+        output_preview: str | None = None,
+        duration_ms: int | None = None,
+    ) -> None:
+        """Update an existing tool_audit_log entry after HITL resolution/execution."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM tool_audit_log WHERE id = ?;", (audit_id,))
+            ).fetchone()
+            if row is None:
+                return
+            new_args = args_json if args_json is not None else row["args_json"]
+            new_preview = (
+                output_preview[:500] if output_preview is not None else row["output_preview"]
+            )
+            new_dur = duration_ms if duration_ms is not None else row["duration_ms"]
+            await conn.execute(
+                """
+                UPDATE tool_audit_log
+                SET approval_status = ?, args_json = ?, output_preview = ?, duration_ms = ?
+                WHERE id = ?;
+                """,
+                (approval_status, new_args, new_preview, new_dur, audit_id),
+            )
+            await conn.commit()
+
+    async def list_tool_audit(self, task_run_id: str) -> list[dict[str, Any]]:
+        """List tool_audit_log records for a task_run_id."""
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                "SELECT * FROM tool_audit_log WHERE task_run_id = ? ORDER BY created_at ASC;",
+                (task_run_id,),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def create_approval(
+        self,
+        *,
+        approval_id: str,
+        task_run_id: str,
+        session_id: str,
+        tool_name: str,
+        risk_tier: int,
+        args_json: str,
+        expires_at: str,
+    ) -> None:
+        """Persist a pending approval for cross-device replay."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO approvals (
+                    id, task_run_id, session_id, tool_name, risk_tier,
+                    args_json, status, expires_at, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?);
+                """,
+                (
+                    approval_id,
+                    task_run_id,
+                    session_id,
+                    tool_name,
+                    risk_tier,
+                    args_json,
+                    expires_at,
+                    now,
+                ),
+            )
+            await conn.commit()
+
+    async def update_approval_status(self, approval_id: str, status: str) -> None:
+        """Update persisted approval status."""
+        async with self.connect() as conn:
+            await conn.execute(
+                "UPDATE approvals SET status = ? WHERE id = ?;",
+                (status, approval_id),
+            )
+            await conn.commit()
+
+    async def list_pending_approvals(self, session_id: str) -> list[dict[str, Any]]:
+        """List pending approvals for a session."""
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                "SELECT * FROM approvals WHERE session_id = ? AND status = 'pending';",
+                (session_id,),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def get_tool_states(self) -> dict[str, bool]:
+        """Return persisted tool enabled overrides."""
+        async with self.connect() as conn:
+            cursor = await conn.execute("SELECT tool_name, enabled FROM tool_states;")
+            return {str(r["tool_name"]): bool(r["enabled"]) for r in await cursor.fetchall()}
+
+    async def set_tool_enabled(self, tool_name: str, enabled: bool) -> None:
+        """Persist tool enabled/disabled override."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO tool_states (tool_name, enabled, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(tool_name) DO UPDATE SET
+                    enabled = excluded.enabled,
+                    updated_at = excluded.updated_at;
+                """,
+                (tool_name, 1 if enabled else 0, now),
+            )
+            await conn.commit()
+
+    async def get_document_by_source(self, source_path: str) -> dict[str, Any] | None:
+        """Fetch document record by source_path."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM documents WHERE source_path = ?;", (source_path,))
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def set_document_status(
+        self,
+        source_path: str,
+        content_hash: str,
+        status: str,
+    ) -> dict[str, Any]:
+        """Create or update document indexing status."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            existing = await (
+                await conn.execute("SELECT * FROM documents WHERE source_path = ?;", (source_path,))
+            ).fetchone()
+            if existing:
+                doc_id = str(existing["id"])
+                await conn.execute(
+                    "UPDATE documents SET status = ?, indexed_at = ? WHERE id = ?;",
+                    (status, now, doc_id),
+                )
+                chunk_count = int(existing["chunk_count"])
+            else:
+                doc_id = str(uuid4())
+                chunk_count = 0
+                await conn.execute(
+                    """
+                    INSERT INTO documents (
+                        id, source_path, content_hash, chunk_count, status, indexed_at
+                    )
+                    VALUES (?, ?, ?, 0, ?, ?);
+                    """,
+                    (doc_id, source_path, content_hash, status, now),
+                )
+            await conn.commit()
+        return {
+            "id": doc_id,
+            "source_path": source_path,
+            "content_hash": content_hash,
+            "chunk_count": chunk_count,
+            "status": status,
+            "indexed_at": now,
+            "skipped": False,
+        }
+
+    async def list_documents(self, limit: int = 100) -> list[dict[str, Any]]:
+        """List indexed RAG documents."""
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                "SELECT * FROM documents ORDER BY indexed_at DESC LIMIT ?;",
+                (limit,),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def delete_document(self, doc_id: str) -> bool:
+        """Delete a document and cascade chunks, FTS5 rows, and vec0 embeddings."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT id FROM documents WHERE id = ?;", (doc_id,))
+            ).fetchone()
+            if row is None:
+                return False
+            chunk_rows = await (
+                await conn.execute(
+                    "SELECT id FROM document_chunks WHERE document_id = ?;",
+                    (doc_id,),
+                )
+            ).fetchall()
+            for r in chunk_rows:
+                await conn.execute(
+                    "DELETE FROM chunk_embeddings WHERE chunk_id = ?;",
+                    (int(r["id"]),),
+                )
+            await conn.execute("DELETE FROM documents WHERE id = ?;", (doc_id,))
+            await conn.commit()
+        return True
+
+    async def upsert_document_with_chunks(
+        self,
+        *,
+        source_path: str,
+        content_hash: str,
+        chunks: Sequence[dict[str, Any]],
+        embeddings: Sequence[Sequence[float]],
+    ) -> dict[str, Any]:
+        """Atomically replace/insert document, chunks, FTS5 index, and sqlite-vec vectors."""
+        if len(chunks) != len(embeddings):
+            raise ValueError("chunks and embeddings lengths must match.")
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            existing = await (
+                await conn.execute(
+                    "SELECT id, content_hash, status FROM documents WHERE source_path = ?;",
+                    (source_path,),
+                )
+            ).fetchone()
+            if (
+                existing
+                and existing["content_hash"] == content_hash
+                and existing["status"] == "ready"
+            ):
+                row = await (
+                    await conn.execute("SELECT * FROM documents WHERE id = ?;", (existing["id"],))
+                ).fetchone()
+                return {**dict(row), "skipped": True}
+
+            if existing:
+                doc_id = str(existing["id"])
+                old_chunks = await (
+                    await conn.execute(
+                        "SELECT id FROM document_chunks WHERE document_id = ?;",
+                        (doc_id,),
+                    )
+                ).fetchall()
+                for r in old_chunks:
+                    await conn.execute(
+                        "DELETE FROM chunk_embeddings WHERE chunk_id = ?;",
+                        (int(r["id"]),),
+                    )
+                await conn.execute("DELETE FROM document_chunks WHERE document_id = ?;", (doc_id,))
+                await conn.execute(
+                    """
+                    UPDATE documents
+                    SET content_hash = ?, chunk_count = ?, status = 'ready', indexed_at = ?
+                    WHERE id = ?;
+                    """,
+                    (content_hash, len(chunks), now, doc_id),
+                )
+            else:
+                doc_id = str(uuid4())
+                await conn.execute(
+                    """
+                    INSERT INTO documents (
+                        id, source_path, content_hash, chunk_count, status, indexed_at
+                    )
+                    VALUES (?, ?, ?, ?, 'ready', ?);
+                    """,
+                    (doc_id, source_path, content_hash, len(chunks), now),
+                )
+
+            for idx, (chunk, emb) in enumerate(zip(chunks, embeddings, strict=True)):
+                if len(emb) != self.embedding_dim:
+                    raise ValueError(
+                        f"Embedding dim mismatch: expected {self.embedding_dim}, got {len(emb)}"
+                    )
+                ins = await conn.execute(
+                    """
+                    INSERT INTO document_chunks (document_id, chunk_index, text, metadata_json)
+                    VALUES (?, ?, ?, ?);
+                    """,
+                    (doc_id, idx, chunk["text"], json.dumps(chunk.get("metadata", {}))),
+                )
+                chunk_id = int(ins.lastrowid)
+                await conn.execute(
+                    "INSERT INTO chunk_embeddings (chunk_id, embedding) VALUES (?, ?);",
+                    (chunk_id, sqlite_vec.serialize_float32(list(emb))),
+                )
+            await conn.commit()
+
+        return {
+            "id": doc_id,
+            "source_path": source_path,
+            "content_hash": content_hash,
+            "chunk_count": len(chunks),
+            "status": "ready",
+            "indexed_at": now,
+            "skipped": False,
+        }
+
+    async def _vector_top_k(
+        self,
+        query_embedding: Sequence[float],
+        candidate_k: int,
+    ) -> list[dict[str, Any]]:
+        vec_blob = sqlite_vec.serialize_float32(list(query_embedding))
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                """
+                SELECT ce.chunk_id, ce.distance, dc.document_id, dc.chunk_index,
+                       dc.text, dc.metadata_json, d.source_path
+                FROM chunk_embeddings ce
+                JOIN document_chunks dc ON dc.id = ce.chunk_id
+                JOIN documents d ON d.id = dc.document_id
+                WHERE ce.embedding MATCH ? AND k = ?
+                ORDER BY ce.distance ASC;
+                """,
+                (vec_blob, candidate_k),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def _fts5_top_k(self, fts_query: str, candidate_k: int) -> list[dict[str, Any]]:
+        if not fts_query:
+            return []
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                """
+                SELECT dc.id AS chunk_id, dc.document_id, dc.chunk_index,
+                       dc.text, dc.metadata_json, d.source_path,
+                       bm25(chunks_fts) AS bm25_score
+                FROM chunks_fts
+                JOIN document_chunks dc ON dc.id = chunks_fts.rowid
+                JOIN documents d ON d.id = dc.document_id
+                WHERE chunks_fts MATCH ?
+                ORDER BY bm25(chunks_fts) ASC
+                LIMIT ?;
+                """,
+                (fts_query, candidate_k),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def search_hybrid(
+        self,
+        query_text: str,
+        query_embedding: Sequence[float] | None,
+        top_k: int = 5,
+    ) -> list[dict[str, Any]]:
+        """Run parallel sqlite-vec cosine + FTS5 BM25 queries fused via RRF (k=60)."""
+        candidate_k = max(top_k * 4, 20)
+        fts_query = _sanitize_fts5_query(query_text)
+
+        vec_coro = (
+            self._vector_top_k(query_embedding, candidate_k)
+            if query_embedding is not None and len(query_embedding) == self.embedding_dim
+            else asyncio.sleep(0, result=[])
+        )
+        fts_coro = self._fts5_top_k(fts_query, candidate_k)
+        vec_rows, fts_rows = await asyncio.gather(vec_coro, fts_coro)
+
+        rrf_scores: dict[int, float] = {}
+        chunk_rows: dict[int, dict[str, Any]] = {}
+
+        for rank, row in enumerate(vec_rows, start=1):
+            cid = int(row["chunk_id"])
+            rrf_scores[cid] = rrf_scores.get(cid, 0.0) + (1.0 / (60 + rank))
+            chunk_rows[cid] = {
+                "chunk_id": cid,
+                "document_id": row["document_id"],
+                "source_path": row["source_path"],
+                "chunk_index": row["chunk_index"],
+                "text": row["text"],
+                "metadata": json.loads(row["metadata_json"] or "{}"),
+                "vector_distance": float(row["distance"]),
+            }
+
+        for rank, row in enumerate(fts_rows, start=1):
+            cid = int(row["chunk_id"])
+            rrf_scores[cid] = rrf_scores.get(cid, 0.0) + (1.0 / (60 + rank))
+            if cid not in chunk_rows:
+                chunk_rows[cid] = {
+                    "chunk_id": cid,
+                    "document_id": row["document_id"],
+                    "source_path": row["source_path"],
+                    "chunk_index": row["chunk_index"],
+                    "text": row["text"],
+                    "metadata": json.loads(row["metadata_json"] or "{}"),
+                    "vector_distance": None,
+                }
+
+        ranked = sorted(rrf_scores.items(), key=lambda item: item[1], reverse=True)[:top_k]
+        results: list[dict[str, Any]] = []
+        for cid, score in ranked:
+            entry = chunk_rows[cid]
+            entry["score"] = round(score, 6)
+            results.append(entry)
+        return results
+
+    async def list_memories(
+        self,
+        *,
+        category: str | None = None,
+        active_only: bool = True,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """List long-term user memories."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if active_only:
+            clauses.append("is_active = 1")
+        if category:
+            clauses.append("category = ?")
+            params.append(category)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(limit)
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                f"""
+                SELECT * FROM user_memories
+                {where_sql}
+                ORDER BY updated_at DESC, id DESC
+                LIMIT ?;
+                """,
+                tuple(params),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def get_memory(self, memory_id: int) -> dict[str, Any] | None:
+        """Fetch a single memory by ID."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM user_memories WHERE id = ?;", (memory_id,))
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def find_similar_memory(
+        self,
+        embedding: Sequence[float],
+        min_cosine_similarity: float = 0.88,
+    ) -> dict[str, Any] | None:
+        """Return the closest active memory if cosine similarity >= min_cosine_similarity."""
+        if len(embedding) != self.embedding_dim:
+            raise ValueError(
+                f"Embedding dim mismatch: expected {self.embedding_dim}, got {len(embedding)}"
+            )
+        vec_blob = sqlite_vec.serialize_float32(list(embedding))
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                """
+                SELECT me.memory_id, me.distance, um.*
+                FROM memory_embeddings me
+                JOIN user_memories um ON um.id = me.memory_id
+                WHERE me.embedding MATCH ? AND k = 3
+                ORDER BY me.distance ASC;
+                """,
+                (vec_blob,),
+            )
+            for row in await cursor.fetchall():
+                if not row["is_active"]:
+                    continue
+                similarity = 1.0 - float(row["distance"])
+                if similarity >= min_cosine_similarity:
+                    return {**dict(row), "similarity": round(similarity, 6)}
+        return None
+
+    async def insert_memory(
+        self,
+        *,
+        category: str,
+        content: str,
+        embedding: Sequence[float],
+        source_session_id: str | None = None,
+        confidence: float = 1.0,
+    ) -> dict[str, Any]:
+        """Insert a user memory and its cosine vector."""
+        if len(embedding) != self.embedding_dim:
+            raise ValueError(
+                f"Embedding dim mismatch: expected {self.embedding_dim}, got {len(embedding)}"
+            )
+        now = utc_now_iso()
+        vec_blob = sqlite_vec.serialize_float32(list(embedding))
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                INSERT INTO user_memories (
+                    category, content, source_session_id, confidence,
+                    is_active, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, 1, ?, ?);
+                """,
+                (category, content, source_session_id, confidence, now, now),
+            )
+            memory_id = int(cur.lastrowid)
+            await conn.execute(
+                "INSERT INTO memory_embeddings (memory_id, embedding) VALUES (?, ?);",
+                (memory_id, vec_blob),
+            )
+            await conn.commit()
+        return {
+            "id": memory_id,
+            "category": category,
+            "content": content,
+            "source_session_id": source_session_id,
+            "confidence": confidence,
+            "is_active": True,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    async def update_memory(
+        self,
+        memory_id: int,
+        *,
+        category: str | None = None,
+        content: str | None = None,
+        embedding: Sequence[float] | None = None,
+        confidence: float | None = None,
+        is_active: bool | None = None,
+    ) -> dict[str, Any] | None:
+        """Update an existing memory and refresh its vector if embedding is provided."""
+        existing = await self.get_memory(memory_id)
+        if existing is None:
+            return None
+        new_cat = category if category is not None else existing["category"]
+        new_content = content if content is not None else existing["content"]
+        new_conf = confidence if confidence is not None else float(existing["confidence"])
+        new_active = (
+            (1 if is_active else 0) if is_active is not None else int(existing["is_active"])
+        )
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                UPDATE user_memories
+                SET category = ?, content = ?, confidence = ?, is_active = ?, updated_at = ?
+                WHERE id = ?;
+                """,
+                (new_cat, new_content, new_conf, new_active, now, memory_id),
+            )
+            if embedding is not None:
+                if len(embedding) != self.embedding_dim:
+                    raise ValueError(
+                        f"Embedding dim mismatch: expected {self.embedding_dim}, "
+                        f"got {len(embedding)}"
+                    )
+                await conn.execute(
+                    "DELETE FROM memory_embeddings WHERE memory_id = ?;",
+                    (memory_id,),
+                )
+                await conn.execute(
+                    "INSERT INTO memory_embeddings (memory_id, embedding) VALUES (?, ?);",
+                    (memory_id, sqlite_vec.serialize_float32(list(embedding))),
+                )
+            await conn.commit()
+        return await self.get_memory(memory_id)
+
+    async def delete_memory(self, memory_id: int) -> bool:
+        """Delete a memory and cascade-remove its sqlite-vec vector."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT id FROM user_memories WHERE id = ?;", (memory_id,))
+            ).fetchone()
+            if row is None:
+                return False
+            await conn.execute("DELETE FROM memory_embeddings WHERE memory_id = ?;", (memory_id,))
+            await conn.execute("DELETE FROM user_memories WHERE id = ?;", (memory_id,))
+            await conn.commit()
+        return True
+
+    async def search_memories(
+        self,
+        query_embedding: Sequence[float],
+        top_k: int = 5,
+    ) -> list[dict[str, Any]]:
+        """Retrieve top-K active user memories by cosine similarity."""
+        if len(query_embedding) != self.embedding_dim:
+            return []
+        vec_blob = sqlite_vec.serialize_float32(list(query_embedding))
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                """
+                SELECT me.memory_id, me.distance, um.*
+                FROM memory_embeddings me
+                JOIN user_memories um ON um.id = me.memory_id
+                WHERE me.embedding MATCH ? AND k = ?
+                ORDER BY me.distance ASC;
+                """,
+                (vec_blob, max(top_k * 2, 10)),
+            )
+            results: list[dict[str, Any]] = []
+            for row in await cursor.fetchall():
+                if not row["is_active"]:
+                    continue
+                results.append(
+                    {**dict(row), "similarity": round(1.0 - float(row["distance"]), 6)}
+                )
+                if len(results) >= top_k:
+                    break
+            return results
+
+    async def create_scheduled_job(
+        self,
+        *,
+        name: str,
+        cron_expr: str,
+        prompt: str,
+        session_id: str | None = None,
+        max_tier_auto: int = 0,
+    ) -> dict[str, Any]:
+        """Persist a scheduled job (SQL CHECK enforces max_tier_auto = 0)."""
+        job_id = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO scheduled_jobs (
+                    id, name, cron_expr, prompt, session_id, max_tier_auto, enabled, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 1, ?);
+                """,
+                (job_id, name, cron_expr, prompt, session_id, max_tier_auto, now),
+            )
+            await conn.commit()
+        return {
+            "id": job_id,
+            "name": name,
+            "cron_expr": cron_expr,
+            "prompt": prompt,
+            "session_id": session_id,
+            "max_tier_auto": max_tier_auto,
+            "enabled": True,
+            "last_run_at": None,
+            "created_at": now,
+        }
+
+    async def list_scheduled_jobs(self) -> list[dict[str, Any]]:
+        """List persisted scheduled jobs."""
+        async with self.connect() as conn:
+            cursor = await conn.execute("SELECT * FROM scheduled_jobs ORDER BY created_at DESC;")
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def mark_scheduled_job_run(self, job_id: str) -> None:
+        """Record execution timestamp for a scheduled job."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                "UPDATE scheduled_jobs SET last_run_at = ? WHERE id = ?;",
+                (now, job_id),
+            )
+            await conn.commit()
+
+    async def delete_scheduled_job(self, job_id: str) -> bool:
+        """Delete a scheduled job by ID."""
+        async with self.connect() as conn:
+            cur = await conn.execute("DELETE FROM scheduled_jobs WHERE id = ?;", (job_id,))
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def record_run_metric(
+        self,
+        *,
+        task_run_id: str | None,
+        model: str,
+        route_stage: str,
+        ttft_ms: float | None,
+        total_ms: float,
+        step_count: int,
+        first_attempt_valid: bool = True,
+    ) -> str:
+        """Record latency and reliability telemetry for a task run."""
+        metric_id = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO run_metrics (
+                    id, task_run_id, model, route_stage, ttft_ms,
+                    total_ms, step_count, first_attempt_valid, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    metric_id,
+                    task_run_id,
+                    model,
+                    route_stage,
+                    ttft_ms,
+                    total_ms,
+                    step_count,
+                    1 if first_attempt_valid else 0,
+                    now,
+                ),
+            )
+            await conn.commit()
+        return metric_id
+
+    async def get_metrics_summary(self) -> dict[str, Any]:
+        """Compute aggregate run metrics from run_metrics."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT
+                        COUNT(*) AS total_runs,
+                        AVG(ttft_ms) AS avg_ttft_ms,
+                        AVG(total_ms) AS avg_total_ms,
+                        AVG(step_count) AS avg_steps,
+                        AVG(first_attempt_valid) AS schema_valid_rate
+                    FROM run_metrics;
+                    """
+                )
+            ).fetchone()
+        if row is None or int(row["total_runs"]) == 0:
+            return {
+                "total_runs": 0,
+                "avg_ttft_ms": None,
+                "avg_total_ms": 0.0,
+                "avg_steps": 0.0,
+                "schema_valid_rate": 1.0,
+            }
+        return {
+            "total_runs": int(row["total_runs"]),
+            "avg_ttft_ms": round(float(row["avg_ttft_ms"]), 2)
+            if row["avg_ttft_ms"] is not None
+            else None,
+            "avg_total_ms": round(float(row["avg_total_ms"]), 2),
+            "avg_steps": round(float(row["avg_steps"]), 2),
+            "schema_valid_rate": round(float(row["schema_valid_rate"]), 4),
+        }

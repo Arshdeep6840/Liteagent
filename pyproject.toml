@@ -1,0 +1,61 @@
+[project]
+name = "liteagent"
+version = "0.1.0"
+description = "Lightweight 100% open-source local AI assistant Hub"
+readme = "README.md"
+authors = [
+    { name = "DevTest", email = "developer@esferasoft.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "apscheduler>=3.11.4",
+    "ddgs>=9.16.1",
+    "fastapi>=0.168.4",
+    "httpx>=0.29.0",
+    "mcp>=2.4.1",
+    "pillow>=13.0.0",
+    "pydantic-ai>=2.84.0",
+    "pydantic-settings>=2.16.4",
+    "pypdf>=7.4.2",
+    "sqlite-vec>=0.1.9",
+    "uvicorn[standard]>=0.58.0",
+    "watchfiles>=1.3.0",
+]
+
+[project.optional-dependencies]
+voice = [
+    "faster-whisper>=1.1.0",
+    "piper-tts>=1.2.0",
+]
+
+[project.scripts]
+liteagent = "liteagent:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[dependency-groups]
+dev = [
+    "psutil>=7.2.2",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.8",
+]

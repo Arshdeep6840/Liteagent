@@ -1,0 +1,43 @@
+{
+  "servers": {
+    "workspace_fs": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_servers/workspace_fs.py"],
+      "enabled": true,
+      "tool_tiers": {
+        "list_files": 0,
+        "read_file": 0,
+        "write_file": 1
+      }
+    },
+    "web_search": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_servers/web_search.py"],
+      "enabled": true,
+      "tool_tiers": {
+        "search_web": 1,
+        "fetch_url": 1
+      }
+    },
+    "rag_search": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_servers/rag_search.py"],
+      "enabled": true,
+      "tool_tiers": {
+        "search_knowledge_base": 0
+      }
+    },
+    "sandbox_shell": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_servers/sandbox_shell.py"],
+      "enabled": true,
+      "tool_tiers": {
+        "run_shell_command": 2
+      }
+    }
+  }
+}

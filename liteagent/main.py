@@ -1,0 +1,146 @@
+"""FastAPI application entrypoint and lifespan manager for LiteAgent."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+from liteagent import __version__
+from liteagent.agent.approvals import ApprovalManager
+from liteagent.agent.event_bus import SessionEventBus
+from liteagent.agent.mcp_client import MCPClientManager
+from liteagent.agent.router import ModelRouter
+from liteagent.agent.runtime import AgentRuntime
+from liteagent.api import (
+    approvals,
+    chat,
+    events,
+    health,
+    memory,
+    metrics,
+    rag,
+    sessions,
+    tools,
+    voice,
+)
+from liteagent.config import get_settings
+from liteagent.db import Database
+from liteagent.memory import MemoryStore
+from liteagent.rag.embedder import OllamaEmbedder
+from liteagent.rag.store import RAGStore
+from liteagent.scheduler import ProactiveScheduler
+from liteagent.voice import LazyPiperTTS, LazyWhisperSTT
+
+CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Initialize SQLite WAL+FTS5+vec, RAG, approvals, router, event bus, MCP, and runtime."""
+    settings = get_settings()
+    settings.workspace_root.mkdir(parents=True, exist_ok=True)
+
+    db = Database(db_path=settings.db_path, embedding_dim=settings.embedding_dim)
+    journal_mode = await db.initialize()
+
+    embedder = OllamaEmbedder(
+        llm_base_url=settings.llm_base_url,
+        model=settings.embedding_model,
+    )
+    rag_store = RAGStore(settings=settings, db=db, embedder=embedder)
+    await rag_store.start()
+    memory_store = MemoryStore(
+        db=db,
+        embedder=embedder,
+        dedup_threshold=settings.memory_dedup_threshold,
+        max_inject=settings.memory_max_inject,
+    )
+
+    approval_manager = ApprovalManager(
+        db=db,
+        default_timeout_seconds=settings.approval_timeout_seconds,
+    )
+    event_bus = SessionEventBus()
+    model_router = ModelRouter(settings=settings)
+    mcp_client = MCPClientManager(
+        settings=settings,
+        db=db,
+        approval_manager=approval_manager,
+    )
+    await mcp_client.initialize()
+
+    runtime = AgentRuntime(
+        settings=settings,
+        db=db,
+        mcp_client=mcp_client,
+        event_bus=event_bus,
+    )
+    scheduler = ProactiveScheduler(
+        settings=settings,
+        db=db,
+        runtime=runtime,
+        rag_store=rag_store,
+        watch_dirs=[settings.workspace_root],
+    )
+    await scheduler.start()
+
+    app.state.settings = settings
+    app.state.db = db
+    app.state.journal_mode = journal_mode
+    app.state.rag_store = rag_store
+    app.state.memory_store = memory_store
+    app.state.approval_manager = approval_manager
+    app.state.event_bus = event_bus
+    app.state.model_router = model_router
+    app.state.mcp_client = mcp_client
+    app.state.runtime = runtime
+    app.state.scheduler = scheduler
+    app.state.stt = LazyWhisperSTT()
+    app.state.tts = LazyPiperTTS()
+
+    try:
+        yield
+    finally:
+        app.state.stt.unload()
+        app.state.tts.unload()
+        await scheduler.close()
+        await mcp_client.close()
+        await rag_store.close()
+        await embedder.close()
+        await model_router.close()
+
+
+app = FastAPI(
+    title="LiteAgent Hub",
+    version=__version__,
+    description="Local-first AI Assistant Hub",
+    lifespan=lifespan,
+)
+app.include_router(health.router)
+app.include_router(sessions.router)
+app.include_router(chat.router)
+app.include_router(approvals.router)
+app.include_router(rag.router)
+app.include_router(tools.router)
+app.include_router(events.router)
+app.include_router(voice.router)
+app.include_router(memory.router)
+app.include_router(metrics.router)
+
+if CLIENT_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=CLIENT_DIR, html=True), name="client")
+
+
+def run() -> None:
+    """Run Uvicorn bound strictly to configured loopback host."""
+    settings = get_settings()
+    uvicorn.run("liteagent.main:app", host=settings.host, port=settings.port)
+
+
+if __name__ == "__main__":
+    run()

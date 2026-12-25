@@ -1,0 +1,38 @@
+[
+  {
+    "id": "eval-01",
+    "prompt": "List files in the workspace.",
+    "expected_tools": ["list_files"],
+    "sample_args": {"list_files": {"path": "."}}
+  },
+  {
+    "id": "eval-02",
+    "prompt": "Read notes.md from the workspace.",
+    "expected_tools": ["read_file"],
+    "sample_args": {"read_file": {"path": "notes.md", "start_line": 1, "max_lines": 50}}
+  },
+  {
+    "id": "eval-03",
+    "prompt": "Write a summary to summary.md.",
+    "expected_tools": ["write_file"],
+    "sample_args": {"write_file": {"path": "summary.md", "content": "# Summary\nDone.\n"}}
+  },
+  {
+    "id": "eval-04",
+    "prompt": "Read notes.md and write summary.md.",
+    "expected_tools": ["read_file", "write_file"],
+    "sample_args": {
+      "read_file": {"path": "notes.md", "start_line": 1, "max_lines": 50},
+      "write_file": {"path": "summary.md", "content": "# Summary\nFrom notes.\n"}
+    }
+  },
+  {
+    "id": "eval-05",
+    "prompt": "Search the web for FastAPI SSE docs and write summary.md.",
+    "expected_tools": ["search_web", "write_file"],
+    "sample_args": {
+      "search_web": {"query": "FastAPI EventSourceResponse", "max_results": 3},
+      "write_file": {"path": "summary.md", "content": "# SSE\nDocs.\n"}
+    }
+  }
+]
