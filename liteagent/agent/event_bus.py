@@ -33,13 +33,24 @@ class SessionEventBus:
             except asyncio.QueueFull:
                 pass
 
-    async def subscribe(self, session_id: str) -> AsyncIterator[ServerSentEvent]:
-        """Yield live SSE events for session_id until unsubscribed."""
+    async def subscribe(
+        self,
+        session_id: str,
+        *,
+        keepalive_seconds: float | None = 15.0,
+    ) -> AsyncIterator[ServerSentEvent]:
+        """Yield live SSE events (with periodic keepalive comments) until unsubscribed."""
         queue: asyncio.Queue[ServerSentEvent] = asyncio.Queue(maxsize=self._max_queue_size)
         self._subscribers[session_id].add(queue)
         try:
             while True:
-                yield await queue.get()
+                try:
+                    if keepalive_seconds is not None:
+                        yield await asyncio.wait_for(queue.get(), timeout=keepalive_seconds)
+                    else:
+                        yield await queue.get()
+                except TimeoutError:
+                    yield ServerSentEvent(comment="keepalive")
         finally:
             subs = self._subscribers.get(session_id)
             if subs is not None:

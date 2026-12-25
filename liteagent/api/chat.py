@@ -11,7 +11,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from liteagent.agent.runtime import estimate_tokens
 from liteagent.config import Settings, get_settings
-from liteagent.schemas import ChatStreamRequest
+from liteagent.schemas import ChatStreamRequest, TaskRunResponse
 from liteagent.security import verify_bearer_token
 from liteagent.vision import preprocess_base64_image
 
@@ -109,8 +109,20 @@ async def chat_stream(
         yield ev
 
 
-@router.post("/tasks/{task_id}/cancel")
-async def cancel_task(task_id: str, request: Request) -> dict[str, object]:
+@router.get("/tasks/{task_run_id}", response_model=TaskRunResponse)
+async def get_task_run(task_run_id: str, request: Request) -> TaskRunResponse:
+    """Inspect a task run's status, step_count, and intermediate checkpoint state."""
+    row = await request.app.state.db.get_task_run(task_run_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task run '{task_run_id}' not found.",
+        )
+    return TaskRunResponse(**row)
+
+
+@router.post("/tasks/{task_run_id}/cancel")
+async def cancel_task(task_run_id: str, request: Request) -> dict[str, object]:
     """Cancel an active task run immediately."""
-    cancelled = request.app.state.runtime.cancel_task(task_id)
-    return {"task_run_id": task_id, "cancelled": cancelled}
+    cancelled = request.app.state.runtime.cancel_task(task_run_id)
+    return {"task_run_id": task_run_id, "cancelled": cancelled}

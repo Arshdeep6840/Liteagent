@@ -175,4 +175,9 @@ class RAGStore:
                 f"[{idx}] [{src}:L{start_l}-L{end_l}{sec_str}] (score={item['score']})\n"
                 f"{item['text']}"
             )
-        return wrap_untrusted_content("local_rag", "\n\n---\n\n".join(blocks))
+        citation_note = (
+            "Cite exact source filenames and sections from these excerpts; "
+            "never fabricate file paths."
+        )
+        body = f"{citation_note}\n\n" + "\n\n---\n\n".join(blocks)
+        return wrap_untrusted_content("local_rag", body)

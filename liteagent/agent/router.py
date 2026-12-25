@@ -20,6 +20,7 @@ class RouteOutput(BaseModel):
     """Strict JSON schema for Stage 2 fast-model route classification."""
 
     route: Literal["fast", "heavy"]
+    reason: str = ""
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
 
 
@@ -81,7 +82,7 @@ class ModelRouter:
                         "role": "system",
                         "content": (
                             'Classify prompt complexity as JSON ONLY: '
-                            '{"route": "fast" | "heavy", "confidence": 0.0-1.0}.'
+                            '{"route": "fast" | "heavy", "reason": "<short reason>"}.'
                         ),
                     },
                     {"role": "user", "content": prompt},
@@ -105,7 +106,7 @@ class ModelRouter:
 
         if not self.settings.routing_enabled:
             return RouteDecision(
-                model=self.settings.model,
+                model=self.settings.resolved_heavy_model,
                 route="heavy",
                 stage="routing_disabled",
             )
@@ -116,7 +117,11 @@ class ModelRouter:
             or len(prompt) > 350
             or any(kw in lowered for kw in self._HEAVY_KEYWORDS)
         ):
-            return RouteDecision(model=self.settings.model, route="heavy", stage="heuristic")
+            return RouteDecision(
+                model=self.settings.resolved_heavy_model,
+                route="heavy",
+                stage="heuristic",
+            )
 
         try:
             async with asyncio.timeout(self.settings.router_timeout_seconds):
@@ -129,6 +134,14 @@ class ModelRouter:
                     route="fast",
                     stage="classifier",
                 )
-            return RouteDecision(model=self.settings.model, route="heavy", stage="classifier")
+            return RouteDecision(
+                model=self.settings.resolved_heavy_model,
+                route="heavy",
+                stage="classifier",
+            )
         except (TimeoutError, ValidationError, json.JSONDecodeError, Exception):
-            return RouteDecision(model=self.settings.model, route="heavy", stage="fallback")
+            return RouteDecision(
+                model=self.settings.resolved_heavy_model,
+                route="heavy",
+                stage="fallback",
+            )

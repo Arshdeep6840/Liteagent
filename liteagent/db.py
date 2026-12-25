@@ -397,6 +397,14 @@ class Database:
             await conn.commit()
         return run_id
 
+    async def get_task_run(self, task_run_id: str) -> dict[str, Any] | None:
+        """Fetch a single task_runs record by ID."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM task_runs WHERE id = ?;", (task_run_id,))
+            ).fetchone()
+            return dict(row) if row else None
+
     async def update_task_run(
         self,
         run_id: str,

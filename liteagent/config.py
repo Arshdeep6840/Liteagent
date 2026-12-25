@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -32,18 +32,39 @@ class Settings(BaseSettings):
 
     llm_base_url: str = Field(default="http://127.0.0.1:11434/v1")
     model: str = Field(default="qwen3:8b")
+    heavy_model: str | None = Field(default=None)
     fast_model: str = Field(default="qwen3:4b")
     vision_model: str = Field(default="qwen3-vl:8b")
-    embedding_model: str = Field(default="nomic-embed-text")
-    embedding_dim: int = Field(default=768, ge=1, le=8192)
+    cors_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+            "http://127.0.0.1:3000",
+            "http://localhost:3000",
+        ]
+    )
+    embedding_model: str = Field(
+        default="nomic-embed-text",
+        validation_alias=AliasChoices("LITEAGENT_EMBED_MODEL", "LITEAGENT_EMBEDDING_MODEL"),
+    )
+    embedding_dim: int = Field(
+        default=768,
+        ge=1,
+        le=8192,
+        validation_alias=AliasChoices("LITEAGENT_EMBED_DIMS", "LITEAGENT_EMBEDDING_DIM"),
+    )
     memory_dedup_threshold: float = Field(default=0.88, ge=0.5, le=0.999)
     memory_max_inject: int = Field(default=5, ge=1, le=20)
-    routing_enabled: bool = Field(default=True)
+    routing_enabled: bool = Field(default=False)
     router_timeout_seconds: float = Field(default=2.0, ge=0.1, le=10.0)
     rag_chunk_size_chars: int = Field(default=2400, ge=200, le=12000)
     rag_chunk_overlap_ratio: float = Field(default=0.15, ge=0.0, le=0.5)
     rag_top_k: int = Field(default=5, ge=1, le=20)
-    context_window: int = Field(default=32768, ge=1024)
+    context_window: int = Field(
+        default=32768,
+        ge=1024,
+        validation_alias=AliasChoices("LITEAGENT_CONTEXT_LIMIT", "LITEAGENT_CONTEXT_WINDOW"),
+    )
     context_prune_ratio: float = Field(default=0.8, gt=0.1, le=0.95)
     max_steps: int = Field(default=10, ge=1, le=50)
     max_tool_output_chars: int = Field(default=4000, ge=256, le=65536)
@@ -59,6 +80,19 @@ class Settings(BaseSettings):
         if len(secret) < 32:
             raise ValueError("LITEAGENT_API_TOKEN must be at least 32 characters long.")
         return SecretStr(secret)
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_cors_origins(cls, origins: list[str]) -> list[str]:
+        """Reject wildcard '*' origins alongside Bearer credentialed requests."""
+        if any(o.strip() == "*" for o in origins):
+            raise ValueError("Wildcard '*' CORS origin is forbidden with Bearer auth.")
+        return origins
+
+    @property
+    def resolved_heavy_model(self) -> str:
+        """Return configured heavy_model or fall back to primary model."""
+        return self.heavy_model or self.model
 
     @model_validator(mode="after")
     def validate_loopback_host(self) -> Settings:

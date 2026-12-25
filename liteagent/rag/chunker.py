@@ -8,6 +8,25 @@ from typing import Any
 _HEADER_RE = re.compile(r"^\s{0,3}(#{1,6}\s+.+|\[Page\s+\d+\])\s*$")
 
 
+def _wrap_long_lines(raw_lines: list[str], max_chars: int) -> list[str]:
+    """Split lines exceeding max_chars on word boundaries without cutting mid-word."""
+    out: list[str] = []
+    for line in raw_lines:
+        if len(line) <= max_chars:
+            out.append(line)
+            continue
+        rem = line
+        while len(rem) > max_chars:
+            cut = rem.rfind(" ", 0, max_chars + 1)
+            if cut <= 0:
+                cut = max_chars
+            out.append(rem[:cut].rstrip())
+            rem = rem[cut:].lstrip()
+        if rem:
+            out.append(rem)
+    return out
+
+
 def chunk_text(
     source_path: str,
     text: str,
@@ -15,7 +34,7 @@ def chunk_text(
     overlap_ratio: float = 0.15,
 ) -> list[dict[str, Any]]:
     """Split text into overlapping chunks preserving line numbers and section headers."""
-    lines = text.splitlines()
+    lines = _wrap_long_lines(text.splitlines(), max(200, chunk_size_chars))
     if not lines:
         return []
 

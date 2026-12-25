@@ -12,7 +12,14 @@ from typing import Any
 
 from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel
-from pydantic_ai import Agent, BinaryContent, CancellationToken, ModelRetry, RunContext
+from pydantic_ai import (
+    Agent,
+    BinaryContent,
+    CancellationToken,
+    ModelRetry,
+    RunContext,
+    UsageLimitExceeded,
+)
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -64,7 +71,22 @@ def prune_history_to_budget(
             kept_reversed.append(ModelResponse(parts=[TextPart(content=content)]))
         used += cost
 
-    return list(reversed(kept_reversed))
+    kept = list(reversed(kept_reversed))
+    total_turns = sum(
+        1 for m in messages if str(m.get("role", "user")) in {"user", "assistant"}
+    )
+    if len(kept) < total_turns:
+        kept.insert(
+            0,
+            ModelRequest(
+                parts=[
+                    UserPromptPart(
+                        content="[Earlier conversation turns pruned to fit context budget]"
+                    )
+                ]
+            ),
+        )
+    return kept
 
 
 @dataclass(slots=True)
@@ -73,9 +95,11 @@ class RuntimeDeps:
 
     session_id: str
     task_run_id: str
+    db: Database
     mcp_client: MCPClientManager
     event_queue: asyncio.Queue[ServerSentEvent | None]
     step_counter: list[int]
+    chunks: list[str]
     unattended: bool = False
 
 
@@ -131,6 +155,19 @@ class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
             emit_event=deps.event_queue.put,
             unattended=deps.unattended,
         )
+        await deps.db.update_task_run(
+            deps.task_run_id,
+            status="running",
+            step_count=deps.step_counter[0],
+            state_json=json.dumps(
+                {
+                    "step": deps.step_counter[0],
+                    "last_tool": name,
+                    "is_error": is_error,
+                    "partial_text_chars": sum(len(c) for c in deps.chunks),
+                }
+            ),
+        )
         if is_error:
             raise ModelRetry(output)
         return output
@@ -153,13 +190,18 @@ class AgentRuntime:
         self.event_bus = event_bus or SessionEventBus()
         self.model_factory = model_factory
         self._active_tokens: dict[str, CancellationToken] = {}
+        self._active_tasks: dict[str, asyncio.Task[None]] = {}
 
     def cancel_task(self, task_run_id: str) -> bool:
         """Cancel an active task run immediately."""
         token = self._active_tokens.get(task_run_id)
-        if token is None:
+        task = self._active_tasks.get(task_run_id)
+        if token is None and task is None:
             return False
-        token.cancel()
+        if token is not None:
+            token.cancel()
+        if task is not None and not task.done():
+            task.cancel()
         return True
 
     def _build_model(self, model_name: str) -> Any:
@@ -238,21 +280,57 @@ class AgentRuntime:
 
         event_queue: asyncio.Queue[ServerSentEvent | None] = asyncio.Queue()
         step_counter = [0]
+        chunks: list[str] = []
         deps = RuntimeDeps(
             session_id=session_id,
             task_run_id=task_run_id,
+            db=self.db,
             mcp_client=self.mcp_client,
             event_queue=event_queue,
             step_counter=step_counter,
+            chunks=chunks,
             unattended=unattended,
         )
 
-        chunks: list[str] = []
         run_error: tuple[str, str] | None = None
         cancelled = False
 
+        async def _run_agent_stream() -> None:
+            nonlocal cancelled, first_token_ms
+            async with agent.run_stream_events(
+                user_input,
+                message_history=prior_history,
+                deps=deps,
+                usage_limits=UsageLimits(request_limit=max_steps),
+                cancellation_token=cancel_token,
+                timeout=self.settings.task_timeout_seconds,
+                model_settings={"temperature": temperature},
+            ) as events:
+                async for ev in events:
+                    if await is_disconnected():
+                        cancel_token.cancel()
+                        cancelled = True
+                        break
+                    delta = ""
+                    if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
+                        delta = ev.part.content
+                    elif isinstance(ev, PartDeltaEvent) and isinstance(
+                        ev.delta, TextPartDelta
+                    ):
+                        delta = ev.delta.content_delta
+                    if delta:
+                        if first_token_ms is None:
+                            first_token_ms = round((time.monotonic() - t_start) * 1000.0, 2)
+                        chunks.append(delta)
+                        await event_queue.put(
+                            ServerSentEvent(
+                                event="token",
+                                data=SSETokenEvent(delta=delta).model_dump(),
+                            )
+                        )
+
         async def _worker() -> None:
-            nonlocal run_error, cancelled, first_token_ms
+            nonlocal run_error, cancelled
             try:
                 await event_queue.put(
                     ServerSentEvent(
@@ -262,41 +340,15 @@ class AgentRuntime:
                             session_id=session_id,
                             stage="planning",
                             step=0,
+                            model=model_name,
+                            route=route_stage,
                         ).model_dump(),
                     )
                 )
-                async with asyncio.timeout(self.settings.task_timeout_seconds):
-                    async with agent.run_stream_events(
-                        user_input,
-                        message_history=prior_history,
-                        deps=deps,
-                        usage_limits=UsageLimits(request_limit=max_steps),
-                        cancellation_token=cancel_token,
-                        timeout=self.settings.task_timeout_seconds,
-                        model_settings={"temperature": temperature},
-                    ) as events:
-                        async for ev in events:
-                            if await is_disconnected():
-                                cancel_token.cancel()
-                                cancelled = True
-                                break
-                            delta = ""
-                            if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
-                                delta = ev.part.content
-                            elif isinstance(ev, PartDeltaEvent) and isinstance(
-                                ev.delta, TextPartDelta
-                            ):
-                                delta = ev.delta.content_delta
-                            if delta:
-                                if first_token_ms is None:
-                                    first_token_ms = round((time.monotonic() - t_start) * 1000.0, 2)
-                                chunks.append(delta)
-                                await event_queue.put(
-                                    ServerSentEvent(
-                                        event="token",
-                                        data=SSETokenEvent(delta=delta).model_dump(),
-                                    )
-                                )
+                await asyncio.wait_for(
+                    _run_agent_stream(),
+                    timeout=self.settings.task_timeout_seconds,
+                )
             except asyncio.CancelledError:
                 cancelled = True
             except TimeoutError:
@@ -304,6 +356,8 @@ class AgentRuntime:
                     "task_timeout",
                     f"Task exceeded {self.settings.task_timeout_seconds}s timeout.",
                 )
+            except UsageLimitExceeded as exc:
+                run_error = ("max_steps_exceeded", str(exc))
             except Exception as exc:
                 if cancel_token.cancelled:
                     cancelled = True
@@ -313,6 +367,7 @@ class AgentRuntime:
                 await event_queue.put(None)
 
         worker_task = asyncio.create_task(_worker())
+        self._active_tasks[task_run_id] = worker_task
         try:
             while True:
                 item = await event_queue.get()
@@ -330,9 +385,24 @@ class AgentRuntime:
             cancel_token.cancel()
             worker_task.cancel()
             cancelled = True
+            try:
+                await asyncio.shield(
+                    self.db.update_task_run(
+                        task_run_id,
+                        status="cancelled",
+                        step_count=step_counter[0],
+                        state_json=json.dumps(
+                            {"cancelled": True, "partial_text_chars": sum(len(c) for c in chunks)}
+                        ),
+                        completed=True,
+                    )
+                )
+            except Exception:
+                pass
             raise
         finally:
             self._active_tokens.pop(task_run_id, None)
+            self._active_tasks.pop(task_run_id, None)
 
         full_text = "".join(chunks)
         if full_text:
@@ -351,7 +421,7 @@ class AgentRuntime:
                 task_run_id,
                 status="failed",
                 step_count=step_counter[0],
-                state_json=json.dumps({"error": run_error[1]}),
+                state_json=json.dumps({"code": run_error[0], "error": run_error[1]}),
                 completed=True,
             )
             err_ev = ServerSentEvent(
@@ -364,6 +434,17 @@ class AgentRuntime:
             )
             self.event_bus.publish(session_id, err_ev)
             yield err_ev
+            done_err_ev = ServerSentEvent(
+                event="done",
+                data=SSEDoneEvent(
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    total_steps=step_counter[0],
+                    status="failed",
+                ).model_dump(),
+            )
+            self.event_bus.publish(session_id, done_err_ev)
+            yield done_err_ev
             return
 
         final_status = "cancelled" if cancelled else "completed"

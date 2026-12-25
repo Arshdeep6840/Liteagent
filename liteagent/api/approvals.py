@@ -30,7 +30,7 @@ async def decide_approval(
         )
     except Exception as exc:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Invalid modified_args: {exc}",
         ) from exc
 

@@ -26,6 +26,7 @@ from liteagent.schemas import (
     SSEToolResultEvent,
     SSEToolStartEvent,
 )
+from liteagent.security import resolve_safe_path
 
 
 @dataclass(slots=True)
@@ -280,6 +281,16 @@ class MCPClientManager:
         await self.db.set_tool_enabled(tool_name, enabled)
         return spec
 
+    async def set_server_enabled(self, server_name: str, enabled: bool) -> list[ToolSpec]:
+        """Hot-toggle all tools for an MCP server and persist overrides to SQLite."""
+        updated: list[ToolSpec] = []
+        for spec in self._tools.values():
+            if spec.server_name == server_name:
+                spec.enabled = enabled
+                await self.db.set_tool_enabled(spec.name, enabled)
+                updated.append(spec)
+        return updated
+
     def server_statuses(self) -> dict[str, str]:
         """Return mapping of server_name -> status."""
         return {name: w.status for name, w in self._workers.items()}
@@ -301,6 +312,31 @@ class MCPClientManager:
     ) -> tuple[str, bool]:
         """Enforce Pydantic validation, 3-tier HITL gate, audit log, and 4000-char cap."""
         spec = self._tools[tool_name]
+        if not spec.enabled:
+            msg = f"Tool '{tool_name}' is currently disabled."
+            await self.db.log_tool_audit(
+                task_run_id=task_run_id,
+                tool_name=tool_name,
+                risk_tier=spec.risk_tier,
+                args_json=json.dumps(raw_args, ensure_ascii=False),
+                approval_status="rejected",
+                output_preview=msg,
+                duration_ms=0,
+            )
+            return msg, True
+        if not spec.available:
+            msg = f"Tool '{tool_name}' is unavailable because its MCP server is unhealthy."
+            await self.db.log_tool_audit(
+                task_run_id=task_run_id,
+                tool_name=tool_name,
+                risk_tier=spec.risk_tier,
+                args_json=json.dumps(raw_args, ensure_ascii=False),
+                approval_status="rejected",
+                output_preview=msg,
+                duration_ms=0,
+            )
+            return msg, True
+
         validated = spec.args_model.model_validate(raw_args)
         args_dict = validated.model_dump()
 
@@ -365,7 +401,13 @@ class MCPClientManager:
                 )
 
             def _validate_modified(candidate: dict[str, Any]) -> dict[str, Any]:
-                return spec.args_model.model_validate(candidate).model_dump()
+                validated_mod = spec.args_model.model_validate(candidate).model_dump()
+                if (
+                    self._tool_to_server.get(tool_name) == "workspace_fs"
+                    and "path" in validated_mod
+                ):
+                    resolve_safe_path(str(validated_mod["path"]), self.settings.workspace_root)
+                return validated_mod
 
             outcome = await self.approval_manager.request_approval(
                 task_run_id=task_run_id,
@@ -404,9 +446,12 @@ class MCPClientManager:
             raw_output, is_error = await worker.call_tool(tool_name, exec_args)
         except Exception as exc:
             duration_ms = int((time.monotonic() - t0) * 1000)
-            for t_name, s_name in self._tool_to_server.items():
-                if s_name == server_name and t_name in self._tools:
-                    self._tools[t_name].available = False
+            if not isinstance(exc, TimeoutError):
+                worker.status = "error"
+                worker.error = str(exc)
+                for t_name, s_name in self._tool_to_server.items():
+                    if s_name == server_name and t_name in self._tools:
+                        self._tools[t_name].available = False
             err_msg = f"MCP server '{server_name}' failed: {exc}"
             if audit_id:
                 await self.db.update_tool_audit(

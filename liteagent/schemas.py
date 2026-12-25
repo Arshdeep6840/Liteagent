@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class HealthResponse(BaseModel):
@@ -72,6 +72,18 @@ class SessionMessagesResponse(BaseModel):
     offset: int
 
 
+class TaskRunResponse(BaseModel):
+    """Task run state & checkpoint response for GET /api/v1/tasks/{task_run_id}."""
+
+    id: str
+    session_id: str
+    status: Literal["running", "waiting_approval", "completed", "failed", "cancelled"]
+    step_count: int
+    state_json: str | None = None
+    started_at: str
+    completed_at: str | None = None
+
+
 class ChatStreamRequest(BaseModel):
     """POST /api/v1/chat/stream request payload."""
 
@@ -106,6 +118,8 @@ class SSEStatusEvent(BaseModel):
     session_id: str
     stage: Literal["planning", "calling_tool", "waiting_approval"]
     step: int = 0
+    model: str = ""
+    route: str = "default"
 
 
 class SSETokenEvent(BaseModel):
@@ -196,15 +210,25 @@ class ToolResponse(BaseModel):
     """Discovered MCP tool metadata."""
 
     name: str
+    tool_name: str = ""
     description: str
     risk_tier: int
     server_name: str
     enabled: bool
     available: bool
+    healthy: bool = True
 
 
 class ToolToggleRequest(BaseModel):
-    """PATCH /api/v1/tools payload."""
+    """PATCH /api/v1/tools payload (supports tool name or server_name)."""
 
-    name: str = Field(min_length=1)
+    name: str | None = Field(default=None, min_length=1)
+    tool_name: str | None = Field(default=None, min_length=1)
+    server_name: str | None = Field(default=None, min_length=1)
     enabled: bool
+
+    @model_validator(mode="after")
+    def _require_target(self) -> ToolToggleRequest:
+        if not (self.name or self.tool_name or self.server_name):
+            raise ValueError("Provide 'name', 'tool_name', or 'server_name'.")
+        return self

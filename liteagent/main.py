@@ -8,6 +8,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from liteagent import __version__
@@ -120,11 +121,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await model_router.close()
 
 
+def _default_cors_origins() -> list[str]:
+    try:
+        return get_settings().cors_origins
+    except Exception:
+        return [
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+            "http://127.0.0.1:3000",
+            "http://localhost:3000",
+        ]
+
+
 app = FastAPI(
     title="LiteAgent Hub",
     version=__version__,
     description="Local-first AI Assistant Hub",
     lifespan=lifespan,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_default_cors_origins(),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 app.include_router(health.router)
 app.include_router(sessions.router)
