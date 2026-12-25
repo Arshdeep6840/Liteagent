@@ -16,3 +16,5 @@ wheels/
 *.db-shm
 data/
 workspace/
+token.txt
+.token
