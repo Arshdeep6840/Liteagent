@@ -4,8 +4,8 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Desktop/Arshdeep/Others/pa/liteagent
-EnvironmentFile=%h/Desktop/Arshdeep/Others/pa/liteagent/.env
+WorkingDirectory=%h/Desktop/Arshdeep/Others/pa
+EnvironmentFile=%h/Desktop/Arshdeep/Others/pa/.env
 ExecStart=%h/.local/bin/uv run uvicorn liteagent.main:app --host 127.0.0.1 --port 8000
 Restart=on-failure
 RestartSec=5

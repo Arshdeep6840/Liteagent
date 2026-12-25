@@ -48,7 +48,11 @@ class LiteAgentApiClient {
       headers: _authHeaders,
     );
     _ensureOk(resp);
-    return (jsonDecode(resp.body) as List).cast<Map<String, dynamic>>();
+    final decoded = jsonDecode(resp.body);
+    if (decoded is Map<String, dynamic> && decoded['messages'] is List) {
+      return (decoded['messages'] as List).cast<Map<String, dynamic>>();
+    }
+    return (decoded as List).cast<Map<String, dynamic>>();
   }
 
   Stream<SseEvent> streamChat({

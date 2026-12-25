@@ -257,6 +257,10 @@ class Database:
             await conn.commit()
         return journal_mode
 
+    async def init_schema(self) -> str:
+        """Alias for initialize() enabling WAL mode and creating idempotent tables."""
+        return await self.initialize()
+
     async def create_session(self, title: str, active_model: str) -> dict[str, Any]:
         """Create and return a new session row."""
         session_id = str(uuid4())
@@ -295,6 +299,16 @@ class Database:
             ).fetchone()
             return dict(row) if row else None
 
+    async def delete_session(self, session_id: str) -> bool:
+        """Delete a session and cascade to messages, task_runs, and tool_audit_log."""
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                "DELETE FROM sessions WHERE id = ?;",
+                (session_id,),
+            )
+            await conn.commit()
+            return cursor.rowcount > 0
+
     async def add_message(
         self,
         session_id: str,
@@ -319,11 +333,44 @@ class Database:
             await conn.commit()
             return int(cursor.lastrowid)
 
-    async def list_messages(self, session_id: str) -> list[dict[str, Any]]:
-        """List messages for a session ordered by insertion ID."""
+    async def get_messages(
+        self,
+        session_id: str,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        """List paginated messages for a session ordered by insertion ID."""
         async with self.connect() as conn:
             cursor = await conn.execute(
-                "SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC;",
+                "SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC LIMIT ? OFFSET ?;",
+                (session_id, limit, offset),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def list_messages(self, session_id: str) -> list[dict[str, Any]]:
+        """List all messages for a session ordered by insertion ID."""
+        return await self.get_messages(session_id, limit=10_000, offset=0)
+
+    async def get_session_tool_traces(self, session_id: str) -> list[dict[str, Any]]:
+        """Return ordered tool_audit_log traces joined with task_runs for a session."""
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                """
+                SELECT
+                    tal.id,
+                    tal.task_run_id,
+                    tal.tool_name,
+                    tal.risk_tier,
+                    tal.args_json,
+                    tal.approval_status,
+                    tal.output_preview,
+                    tal.duration_ms,
+                    tal.created_at
+                FROM tool_audit_log AS tal
+                JOIN task_runs AS tr ON tr.id = tal.task_run_id
+                WHERE tr.session_id = ?
+                ORDER BY tal.created_at ASC;
+                """,
                 (session_id,),
             )
             return [dict(r) for r in await cursor.fetchall()]

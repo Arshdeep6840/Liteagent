@@ -11,10 +11,12 @@ class HealthResponse(BaseModel):
     """Public /api/v1/health response."""
 
     status: Literal["ok", "degraded"]
-    version: str
+    active_model: str = ""
+    llm_reachable: bool = False
     rss_mb: float
-    journal_mode: str
-    active_mcp_servers: int
+    active_mcp_servers: int = 0
+    version: str = ""
+    journal_mode: str = "unknown"
     mcp_servers: dict[str, str] = Field(default_factory=dict)
 
 
@@ -44,6 +46,30 @@ class MessageResponse(BaseModel):
     content: str
     token_count: int
     created_at: str
+
+
+class ToolTraceResponse(BaseModel):
+    """Tool execution trace from tool_audit_log for cross-device sync."""
+
+    id: str
+    task_run_id: str
+    tool_name: str
+    risk_tier: int
+    args_json: str
+    approval_status: str
+    output_preview: str | None = None
+    duration_ms: int | None = None
+    created_at: str
+
+
+class SessionMessagesResponse(BaseModel):
+    """Paginated session messages and associated tool traces."""
+
+    session_id: str
+    messages: list[MessageResponse]
+    tool_traces: list[ToolTraceResponse]
+    limit: int
+    offset: int
 
 
 class ChatStreamRequest(BaseModel):
@@ -130,6 +156,15 @@ class SSEDoneEvent(BaseModel):
     session_id: str
     total_steps: int
     status: str
+
+
+StatusEvent = SSEStatusEvent
+TokenEvent = SSETokenEvent
+ToolStartEvent = SSEToolStartEvent
+ApprovalRequiredEvent = SSEApprovalRequiredEvent
+ToolResultEvent = SSEToolResultEvent
+ErrorEvent = SSEErrorEvent
+DoneEvent = SSEDoneEvent
 
 
 class DocumentResponse(BaseModel):

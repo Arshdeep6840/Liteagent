@@ -30,6 +30,7 @@ from liteagent.api import (
 )
 from liteagent.config import get_settings
 from liteagent.db import Database
+from liteagent.logging_config import configure_logging
 from liteagent.memory import MemoryStore
 from liteagent.rag.embedder import OllamaEmbedder
 from liteagent.rag.store import RAGStore
@@ -41,12 +42,16 @@ CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Initialize SQLite WAL+FTS5+vec, RAG, approvals, router, event bus, MCP, and runtime."""
+    """Initialize logging, SQLite WAL+FTS5+vec, RAG, approvals, router, event bus, MCP, runtime."""
     settings = get_settings()
+    configure_logging(
+        log_path=settings.db_path.parent / "liteagent.log",
+        api_token=settings.api_token.get_secret_value(),
+    )
     settings.workspace_root.mkdir(parents=True, exist_ok=True)
 
     db = Database(db_path=settings.db_path, embedding_dim=settings.embedding_dim)
-    journal_mode = await db.initialize()
+    journal_mode = await db.init_schema()
 
     embedder = OllamaEmbedder(
         llm_base_url=settings.llm_base_url,

@@ -18,15 +18,15 @@
     "semantic_hash": ""
   },
   "liteagent/agent/mcp_client.py": {
-    "mtime": 1798179965.076763,
-    "seen": 1798180073.9426162,
-    "ast_hash": "c50c50f34a33708f4fe0d084d7949949",
+    "mtime": 1798180363.998125,
+    "seen": 1798180569.0186877,
+    "ast_hash": "a417f2136b18f15e0dc8a3fe08fc3e27",
     "semantic_hash": ""
   },
   "liteagent/agent/runtime.py": {
-    "mtime": 1798179965.267765,
-    "seen": 1798180073.9426231,
-    "ast_hash": "b067e61bcb0762d224f4369243ea6271",
+    "mtime": 1798180364.0931258,
+    "seen": 1798180569.0187888,
+    "ast_hash": "6aec0a5975aca3a90ad94500e1c71bfa",
     "semantic_hash": ""
   },
   "liteagent/api/__init__.py": {
@@ -42,9 +42,9 @@
     "semantic_hash": ""
   },
   "liteagent/api/chat.py": {
-    "mtime": 1798179979.7519155,
-    "seen": 1798180073.9428387,
-    "ast_hash": "6b67c997793b73095af63ea6b973f5b3",
+    "mtime": 1798180384.1452823,
+    "seen": 1798180569.0189943,
+    "ast_hash": "b85e5da38d04b42b8a9e9ddd11cab795",
     "semantic_hash": ""
   },
   "liteagent/api/health.py": {
@@ -60,27 +60,27 @@
     "semantic_hash": ""
   },
   "liteagent/config.py": {
-    "mtime": 1798179924.885346,
-    "seen": 1798180073.9430673,
-    "ast_hash": "4ee504269ccea4d96b0aa86a0a592c5a",
+    "mtime": 1798180323.2018123,
+    "seen": 1798180569.0195832,
+    "ast_hash": "2faad492ea16aafbc426bd72b9cf74a2",
     "semantic_hash": ""
   },
   "liteagent/db.py": {
-    "mtime": 1798179924.9723468,
-    "seen": 1798180073.943071,
-    "ast_hash": "3f8461eae027a950269b455b2d08a1ad",
+    "mtime": 1798180323.3428133,
+    "seen": 1798180569.019587,
+    "ast_hash": "1a00a5702264c42f47a7a73e02128c37",
     "semantic_hash": ""
   },
   "liteagent/main.py": {
-    "mtime": 1798180135.1354814,
-    "seen": 1798180232.1865568,
-    "ast_hash": "dd3fcc2a50ddedf4c11b2b49e809899a",
+    "mtime": 1798180384.3902843,
+    "seen": 1798180569.0195904,
+    "ast_hash": "644e6104ae221892699f64a27713c261",
     "semantic_hash": ""
   },
   "liteagent/schemas.py": {
-    "mtime": 1798179979.4859126,
-    "seen": 1798180073.9430954,
-    "ast_hash": "e154fce3a24db1c4079f0ac76a8f8f00",
+    "mtime": 1798180384.0722818,
+    "seen": 1798180569.0201104,
+    "ast_hash": "fcb0c6c06eacc9a42159ec69d5e637b8",
     "semantic_hash": ""
   },
   "liteagent/security.py": {
@@ -108,15 +108,9 @@
     "semantic_hash": ""
   },
   "pyproject.toml": {
-    "mtime": 1798180134.7334788,
-    "seen": 1798180232.1875944,
-    "ast_hash": "8b599c74f49a5bbc32f6200a16bfdae6",
-    "semantic_hash": ""
-  },
-  "src/liteagent/__init__.py": {
-    "mtime": 1798179303.333915,
-    "seen": 1798179848.0214643,
-    "ast_hash": "93bd4d092c47e2e432d02d7836658b1e",
+    "mtime": 1798182722.6866298,
+    "seen": 1798182800.189489,
+    "ast_hash": "52addb991bc5c2c184894e743a7a518d",
     "semantic_hash": ""
   },
   "tests/evals/run_tool_eval.py": {
@@ -186,9 +180,9 @@
     "semantic_hash": ""
   },
   "app/lib/features/chat/chat_screen.dart": {
-    "mtime": 1798180006.3531916,
-    "seen": 1798180073.942116,
-    "ast_hash": "64bea90fce59d9a029d2ef91c8b3179c",
+    "mtime": 1798180384.7612872,
+    "seen": 1798180569.01731,
+    "ast_hash": "fa884cd78435416492a1a1e954510af1",
     "semantic_hash": ""
   },
   "app/lib/features/knowledge/knowledge_drawer.dart": {
@@ -210,9 +204,9 @@
     "semantic_hash": ""
   },
   "app/pubspec.yaml": {
-    "mtime": 1798180121.2483847,
-    "seen": 1798180232.1848092,
-    "ast_hash": "7b498e528f17b0c7f6523a3febe9865b",
+    "mtime": 1798180384.5692856,
+    "seen": 1798180569.0180933,
+    "ast_hash": "2cedb598ca3b0f6d6c5f2e2a64d4f3e1",
     "semantic_hash": ""
   },
   "app/test/widget_test.dart": {
@@ -381,6 +375,888 @@
     "mtime": 1798180164.857678,
     "seen": 1798180232.1883583,
     "ast_hash": "fa34cccb4ecae4362ce5a9f5737d2ed1",
+    "semantic_hash": ""
+  },
+  "deploy/watch_model_upgrade.py": {
+    "mtime": 1798180430.6246514,
+    "seen": 1798180569.0182974,
+    "ast_hash": "20f3e8196f0eab5792a542bb5134ba05",
+    "semantic_hash": ""
+  },
+  "liteagent/api/memory.py": {
+    "mtime": 1798180341.1929493,
+    "seen": 1798180569.0191908,
+    "ast_hash": "2c838d6709768c9a308638834c20af21",
+    "semantic_hash": ""
+  },
+  "liteagent/api/metrics.py": {
+    "mtime": 1798180384.3102837,
+    "seen": 1798180569.0191948,
+    "ast_hash": "f0da2cf81c6b587afe1cdc0b783cd94c",
+    "semantic_hash": ""
+  },
+  "liteagent/memory/__init__.py": {
+    "mtime": 1798180340.8569467,
+    "seen": 1798180569.0195937,
+    "ast_hash": "7eb1953340f94b7d6bd99f27790cfc34",
+    "semantic_hash": ""
+  },
+  "liteagent/memory/extractor.py": {
+    "mtime": 1798180340.9769478,
+    "seen": 1798180569.019597,
+    "ast_hash": "25f63c7e2f9322ccb9efa8a569eb425d",
+    "semantic_hash": ""
+  },
+  "liteagent/memory/store.py": {
+    "mtime": 1798180341.1019487,
+    "seen": 1798180569.0196002,
+    "ast_hash": "e753aa023812145daba47411220f9b47",
+    "semantic_hash": ""
+  },
+  "liteagent/scheduler/__init__.py": {
+    "mtime": 1798180363.7671235,
+    "seen": 1798180569.0201027,
+    "ast_hash": "0cde25956efcef53a25936292ec70b3f",
+    "semantic_hash": ""
+  },
+  "liteagent/scheduler/engine.py": {
+    "mtime": 1798180430.6396515,
+    "seen": 1798180569.0201066,
+    "ast_hash": "c8f8c627975c6c19397ad10c76fca78c",
+    "semantic_hash": ""
+  },
+  "liteagent/vision/__init__.py": {
+    "mtime": 1798180383.86328,
+    "seen": 1798180569.0202057,
+    "ast_hash": "1176547ceb15bd3cb410209b2f876253",
+    "semantic_hash": ""
+  },
+  "liteagent/vision/preprocess.py": {
+    "mtime": 1798180383.9402807,
+    "seen": 1798180569.0202096,
+    "ast_hash": "58c813b5a13b506ac859fef9eb0baf0a",
+    "semantic_hash": ""
+  },
+  "tests/test_memory_crud.py": {
+    "mtime": 1798180407.2344646,
+    "seen": 1798180569.0217116,
+    "ast_hash": "c6814e985e06bb29fbc4c1d3b3e4c133",
+    "semantic_hash": ""
+  },
+  "tests/test_scheduler_hitl.py": {
+    "mtime": 1798180430.6516516,
+    "seen": 1798180569.0220826,
+    "ast_hash": "1c68cad22cc3775e8c9e3643dd695d40",
+    "semantic_hash": ""
+  },
+  "tests/test_vision_pipeline.py": {
+    "mtime": 1798180507.1582763,
+    "seen": 1798180569.0221765,
+    "ast_hash": "912881efd94d773b383152a1c47d2ff5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/advising-pydantic-ai-repos/agents/openai.yaml": {
+    "mtime": 1798174222.777949,
+    "seen": 1798182800.1841445,
+    "ast_hash": "f3dfb74c2dab76ef506efac2fbce8224",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-agno-to-pydantic-ai/agents/openai.yaml": {
+    "mtime": 1798174223.6059623,
+    "seen": 1798182800.184152,
+    "ast_hash": "dcf788a7bdec94fd4c851d2bc1270404",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-claude-agent-sdk-to-pydantic-ai/agents/openai.yaml": {
+    "mtime": 1798174223.6059623,
+    "seen": 1798182800.1841555,
+    "ast_hash": "c1011f032335695fb78b52591308f433",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-deep-agents-to-pydantic-ai-harness/agents/openai.yaml": {
+    "mtime": 1798174223.648963,
+    "seen": 1798182800.1841588,
+    "ast_hash": "b58915251482257c393d2772f95ec165",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-google-adk-to-pydantic-ai/agents/openai.yaml": {
+    "mtime": 1798174223.766965,
+    "seen": 1798182800.1841614,
+    "ast_hash": "888765082523a673573167324027a6fe",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-langchain-to-pydantic-ai/agents/openai.yaml": {
+    "mtime": 1798174223.832966,
+    "seen": 1798182800.1841645,
+    "ast_hash": "47713871f82543b16caca71f64c87b41",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-mastra-to-pydantic-ai/agents/openai.yaml": {
+    "mtime": 1798174224.1539712,
+    "seen": 1798182800.1841674,
+    "ast_hash": "ba3f93f540cfb79ffbe0e9f5d9a89ccd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-openai-agents-sdk-to-pydantic-ai/agents/openai.yaml": {
+    "mtime": 1798174224.1549711,
+    "seen": 1798182800.1841702,
+    "ast_hash": "93193399ab208b94f6ffba664ed236d7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-pi-to-pydantic-ai/agents/openai.yaml": {
+    "mtime": 1798174224.1639714,
+    "seen": 1798182800.1841733,
+    "ast_hash": "901f1c45de1785551ffc183c935b91b7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-vercel-ai-sdk-and-eve-to-pydantic-ai/agents/openai.yaml": {
+    "mtime": 1798174224.2769732,
+    "seen": 1798182800.1841762,
+    "ast_hash": "1b76541037ab7b80229ea382a72c5bd2",
+    "semantic_hash": ""
+  },
+  "skills-lock.json": {
+    "mtime": 1798174228.44104,
+    "seen": 1798182800.189493,
+    "ast_hash": "9519f2271f8fd1157c288e61d2a94a1b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/advising-pydantic-ai-repos/SKILL.md": {
+    "mtime": 1798174222.776949,
+    "seen": 1798182800.1907997,
+    "ast_hash": "fabe052868e2be558d5d887459daa401",
+    "semantic_hash": ""
+  },
+  ".agents/skills/advising-pydantic-ai-repos/references/SHAPES.md": {
+    "mtime": 1798174222.777949,
+    "seen": 1798182800.1908038,
+    "ast_hash": "5169b5b76041b8c49bb0426dfa2e85a7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/advising-pydantic-ai-repos/references/UPGRADE.md": {
+    "mtime": 1798174222.777949,
+    "seen": 1798182800.1908073,
+    "ast_hash": "d290c2cee9aacc6a2a33005f328d82ae",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/SKILL.md": {
+    "mtime": 1798174222.7949493,
+    "seen": 1798182800.1908104,
+    "ast_hash": "8b8e8d76b68bc31a2e8428fa850d6a6d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/AGENTS-CORE.md": {
+    "mtime": 1798174222.7959492,
+    "seen": 1798182800.1908138,
+    "ast_hash": "9fe3dd4f42392aadf4cd8ba1715aa8c8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/ARCHITECTURE.md": {
+    "mtime": 1798174222.7959492,
+    "seen": 1798182800.1908169,
+    "ast_hash": "724a12c25396aa67d0c3231dee630d8e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/CAPABILITIES-AND-HOOKS.md": {
+    "mtime": 1798174222.7959492,
+    "seen": 1798182800.1908197,
+    "ast_hash": "1b60d64fef537f54d101e142aa62b68d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/COMMON-TASKS.md": {
+    "mtime": 1798174222.7959492,
+    "seen": 1798182800.1908226,
+    "ast_hash": "e3616bf4f42f9f4fce28b896d7b3f345",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/INPUT-AND-HISTORY.md": {
+    "mtime": 1798174222.7969494,
+    "seen": 1798182800.1908255,
+    "ast_hash": "d24a7b5731bee015173593dba28f7a36",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/NATIVE-TOOLS.md": {
+    "mtime": 1798174222.7969494,
+    "seen": 1798182800.1908286,
+    "ast_hash": "c296de8680104f5d10b3bdac2b4f8598",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/ON-DEMAND-CAPABILITIES.md": {
+    "mtime": 1798174222.7969494,
+    "seen": 1798182800.1908317,
+    "ast_hash": "f77a82cb74ecdf0df6ff02f2eb244dd9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/ORCHESTRATION-AND-INTEGRATIONS.md": {
+    "mtime": 1798174222.7969494,
+    "seen": 1798182800.1908352,
+    "ast_hash": "b0a1e795b9218f3415ccad53bb55d140",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/PRODUCTION.md": {
+    "mtime": 1798174222.7969494,
+    "seen": 1798182800.1908383,
+    "ast_hash": "1d262d5289fe82768b373bff42025692",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/TESTING-AND-DEBUGGING.md": {
+    "mtime": 1798174222.7969494,
+    "seen": 1798182800.1908412,
+    "ast_hash": "9bffa5525e57064410682178fd0459a1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/TOOLS-ADVANCED.md": {
+    "mtime": 1798174222.7969494,
+    "seen": 1798182800.1908438,
+    "ast_hash": "f628396aa2b8b4f4278473529b9fdad7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/TOOLS-CORE.md": {
+    "mtime": 1798174222.7969494,
+    "seen": 1798182800.190847,
+    "ast_hash": "758ad18f32333a0052d2ac444b86eeae",
+    "semantic_hash": ""
+  },
+  ".agents/skills/building-pydantic-ai-agents/references/WORKSPACES.md": {
+    "mtime": 1798174222.7969494,
+    "seen": 1798182800.1908498,
+    "ast_hash": "471189b4d8b7561f33a65c513c4b686f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/SKILL.md": {
+    "mtime": 1798174215.8118365,
+    "seen": 1798182800.1908524,
+    "ast_hash": "4930452b13b24f3dc9af0aa36e27cb04",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/references/dependencies.md": {
+    "mtime": 1798174215.8118365,
+    "seen": 1798182800.1908555,
+    "ast_hash": "9388528c30d50ce7ddc661e1a5e469ca",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/references/fastapi-cloud.md": {
+    "mtime": 1798174215.8118365,
+    "seen": 1798182800.190858,
+    "ast_hash": "0f9984f89978f52617f82ef3aa9a13a8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/references/other-tools.md": {
+    "mtime": 1798174215.8118365,
+    "seen": 1798182800.1908607,
+    "ast_hash": "cc70446f2ebca44b2804fd6920bdcc0b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/references/parameter-models.md": {
+    "mtime": 1798174215.8118365,
+    "seen": 1798182800.1908636,
+    "ast_hash": "936ea062b3e9ac3c191d902874983663",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/references/path-operations.md": {
+    "mtime": 1798174215.8118365,
+    "seen": 1798182800.1908815,
+    "ast_hash": "339a65f7740ac1edef6b43f09e4e7b6f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/references/pydantic.md": {
+    "mtime": 1798174215.8128364,
+    "seen": 1798182800.1908848,
+    "ast_hash": "cb7f870092f3b26889373554f56c5113",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/references/responses.md": {
+    "mtime": 1798174215.8128364,
+    "seen": 1798182800.1908877,
+    "ast_hash": "0808f23ff6dec301408a41c31cc2a022",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/references/streaming.md": {
+    "mtime": 1798174215.8128364,
+    "seen": 1798182800.1908906,
+    "ast_hash": "1093ae290afc64815fdbf0b00f7dfef3",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi/references/upgrading.md": {
+    "mtime": 1798174215.8128364,
+    "seen": 1798182800.1908934,
+    "ast_hash": "48453faf7fe086c1a64d4e8214913e17",
+    "semantic_hash": ""
+  },
+  ".agents/skills/liteagent-architect/SKILL.md": {
+    "mtime": 1798174099.1538517,
+    "seen": 1798182800.1908963,
+    "ast_hash": "04fc8037c7ce3f602cea0359d87a8e49",
+    "semantic_hash": ""
+  },
+  ".agents/skills/liteagent-eval-security/SKILL.md": {
+    "mtime": 1798174099.161852,
+    "seen": 1798182800.1908991,
+    "ast_hash": "5b54c3d28bcbd9e8c4dff48ec23e701f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/liteagent-mcp-hitl/SKILL.md": {
+    "mtime": 1798174099.1598518,
+    "seen": 1798182800.190902,
+    "ast_hash": "cf18a378b376262e33a951d2080bb907",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-codex-connection/SKILL.md": {
+    "mtime": 1798174224.3799748,
+    "seen": 1798182800.1909046,
+    "ast_hash": "9d7ae83f21803503c675674c57a0ab89",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-codex-connection/references/connect.md": {
+    "mtime": 1798174224.3799748,
+    "seen": 1798182800.1909075,
+    "ast_hash": "5880b0ec7ddd9f6df67946d4e5ff2849",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-codex-connection/references/mcp.md": {
+    "mtime": 1798174224.3799748,
+    "seen": 1798182800.1909108,
+    "ast_hash": "ad664734d469f9aabea787126d6fece0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-codex-connection/references/status.md": {
+    "mtime": 1798174224.3799748,
+    "seen": 1798182800.1909134,
+    "ast_hash": "85a884114dd82cee9124f98abdd32c72",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-coding-agents/SKILL.md": {
+    "mtime": 1798174222.774949,
+    "seen": 1798182800.1909165,
+    "ast_hash": "27efb71e500bbdd07d02feac7a54bacc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-coding-agents/references/application-gateway.md": {
+    "mtime": 1798174222.776949,
+    "seen": 1798182800.1909196,
+    "ast_hash": "3fc74bc8a0c23a9c3577629b43b3082d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-coding-agents/references/connection.md": {
+    "mtime": 1798174222.776949,
+    "seen": 1798182800.1909225,
+    "ast_hash": "47fa5389b1e340fc81b52112b4bb088a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-coding-agents/references/gateway.md": {
+    "mtime": 1798174222.776949,
+    "seen": 1798182800.1909254,
+    "ast_hash": "641e9197c03acf0f6b088d2779628d59",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-coding-agents/references/telemetry.md": {
+    "mtime": 1798174222.776949,
+    "seen": 1798182800.190928,
+    "ast_hash": "d6d2cc44c93676f1c6bb610ed26cc848",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-evals/SKILL.md": {
+    "mtime": 1798174222.5299451,
+    "seen": 1798182800.1909306,
+    "ast_hash": "e69e18c01e9d486164cb14536e1df102",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-frontend/SKILL.md": {
+    "mtime": 1798174222.770949,
+    "seen": 1798182800.1909332,
+    "ast_hash": "33651167365c6c7f812f556becbfeb36",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-frontend/references/capture-profiles.md": {
+    "mtime": 1798174222.770949,
+    "seen": 1798182800.190936,
+    "ast_hash": "13844dc48ac89e77d3e3a32b3c548a26",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-frontend/references/setup.md": {
+    "mtime": 1798174222.7719488,
+    "seen": 1798182800.190939,
+    "ast_hash": "c42da139aab82b13ba334787616773e8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-frontend/references/verification.md": {
+    "mtime": 1798174222.7719488,
+    "seen": 1798182800.1909418,
+    "ast_hash": "0e5c41bd9cb21e8a390426dfd962af69",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-gateway/SKILL.md": {
+    "mtime": 1798174222.534945,
+    "seen": 1798182800.1909444,
+    "ast_hash": "62f8e990d7fb9720bf922d6e53d22a6e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-infrastructure/SKILL.md": {
+    "mtime": 1798174222.9949524,
+    "seen": 1798182800.1909473,
+    "ast_hash": "9045f3e61f9397fbd0fea2037a1946a8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-infrastructure/references/collector/host-and-infra-metrics.md": {
+    "mtime": 1798174223.0009527,
+    "seen": 1798182800.1909504,
+    "ast_hash": "fd8d2c217d396bfdc0a1fd7787053fb5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/SKILL.md": {
+    "mtime": 1798174223.0559535,
+    "seen": 1798182800.1909533,
+    "ast_hash": "49f42e5ce719544a124429223e07afdc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/auth.md": {
+    "mtime": 1798174223.0579536,
+    "seen": 1798182800.190956,
+    "ast_hash": "f6eff1dce8c0e95a487f63cb87d84376",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/coverage-map.md": {
+    "mtime": 1798174223.0579536,
+    "seen": 1798182800.1909585,
+    "ast_hash": "fba269cfa3178279becc9aa9c8a1a0ab",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/ai-sdk.md": {
+    "mtime": 1798174223.0599537,
+    "seen": 1798182800.1909614,
+    "ast_hash": "18293f08c56353d3bac8a38a87d5bb09",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/cloudflare-and-deno.md": {
+    "mtime": 1798174223.0599537,
+    "seen": 1798182800.1909645,
+    "ast_hash": "2e86e94a20e1c35749262767e044a139",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/frameworks.md": {
+    "mtime": 1798174223.0599537,
+    "seen": 1798182800.1909673,
+    "ast_hash": "e19eb817a2ad834882db3425478cc328",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/installation-and-env.md": {
+    "mtime": 1798174223.0599537,
+    "seen": 1798182800.1909704,
+    "ast_hash": "cc9df4084a53b15fb51527a944072617",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/nextjs.md": {
+    "mtime": 1798174223.0609536,
+    "seen": 1798182800.1909733,
+    "ast_hash": "a4bce9a6333688706ffb317657a900cc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/node-runtime.md": {
+    "mtime": 1798174223.0609536,
+    "seen": 1798182800.190976,
+    "ast_hash": "e962f00c7b979c7eb5befe16d67ecdb7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/patterns.md": {
+    "mtime": 1798174223.0609536,
+    "seen": 1798182800.1909792,
+    "ast_hash": "256fee831cfb46d550e274be87ace3f7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/project-detection.md": {
+    "mtime": 1798174223.0609536,
+    "seen": 1798182800.190982,
+    "ast_hash": "d3bdf246ee2a7555ad20a8d7990f0863",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/react-browser.md": {
+    "mtime": 1798174223.0609536,
+    "seen": 1798182800.190985,
+    "ast_hash": "5b67230a27e4d2a5729eb75e5f98056f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/javascript/verification-troubleshooting.md": {
+    "mtime": 1798174223.0619535,
+    "seen": 1798182800.190988,
+    "ast_hash": "8b13cef5d43a8e03d49052994a00d2dd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/python/integrations.md": {
+    "mtime": 1798174223.0619535,
+    "seen": 1798182800.190991,
+    "ast_hash": "c4c310472de5c9e4715e8acfab52311d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/python/logging-patterns.md": {
+    "mtime": 1798174223.0619535,
+    "seen": 1798182800.1909935,
+    "ast_hash": "e2238d01c7efc375c8905a6c91042a2b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-instrumentation/references/rust/patterns.md": {
+    "mtime": 1798174223.0619535,
+    "seen": 1798182800.1909966,
+    "ast_hash": "fbcee7a1e31e5aa5bba5ef126a30cc49",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-query/SKILL.md": {
+    "mtime": 1798174223.4189594,
+    "seen": 1798182800.1909995,
+    "ast_hash": "ea9e82f31794946572f0d2047e2bd44e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-query/references/client-usage.md": {
+    "mtime": 1798174223.4199593,
+    "seen": 1798182800.1910026,
+    "ast_hash": "003d4247a0f26af62183b27565c68dbe",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-query/references/schema.md": {
+    "mtime": 1798174223.4199593,
+    "seen": 1798182800.1910055,
+    "ast_hash": "728e965672b8c625207ba58b9d5b6ffb",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-setup/SKILL.md": {
+    "mtime": 1798174223.398959,
+    "seen": 1798182800.191008,
+    "ast_hash": "a63ac2238dc331dc23127bfbf999e7b8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-setup/references/project-features.md": {
+    "mtime": 1798174223.400959,
+    "seen": 1798182800.1910107,
+    "ast_hash": "0fe88adea34452c2051c796eeaf2765e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/logfire-ui/SKILL.md": {
+    "mtime": 1798174223.402959,
+    "seen": 1798182800.1910133,
+    "ast_hash": "53a06dca5848978f2ae3bc151fa33c10",
+    "semantic_hash": ""
+  },
+  ".agents/skills/mcp-builder/LICENSE.txt": {
+    "mtime": 1798174228.42904,
+    "seen": 1798182800.1910162,
+    "ast_hash": "d8cdeab9262f4bae150d3aa6b0db2d6e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/mcp-builder/SKILL.md": {
+    "mtime": 1798174228.42904,
+    "seen": 1798182800.1910188,
+    "ast_hash": "a4154c86b481b83d1db3ac0fb8db4416",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-agno-to-pydantic-ai/SKILL.md": {
+    "mtime": 1798174223.6049623,
+    "seen": 1798182800.1910217,
+    "ast_hash": "39206a5f675d87903038b5ab8602b3ac",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-agno-to-pydantic-ai/references/RESEARCH-AND-MAPPING.md": {
+    "mtime": 1798174223.6059623,
+    "seen": 1798182800.1910243,
+    "ast_hash": "d1ab3b62450848bfbf068fd56c6b86c7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-agno-to-pydantic-ai/references/VERIFICATION-AND-CUTOVER.md": {
+    "mtime": 1798174223.6059623,
+    "seen": 1798182800.1910274,
+    "ast_hash": "52a40745ed2040e3dddfcf19d5b236ec",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-claude-agent-sdk-to-pydantic-ai/SKILL.md": {
+    "mtime": 1798174223.6049623,
+    "seen": 1798182800.1910307,
+    "ast_hash": "f7ef0829e8d2dcab3eddc5c96efc5a09",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-claude-agent-sdk-to-pydantic-ai/references/RESEARCH-AND-MAPPING.md": {
+    "mtime": 1798174223.6059623,
+    "seen": 1798182800.1910336,
+    "ast_hash": "2a28415ae21e45d635bc1773b001de1e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-claude-agent-sdk-to-pydantic-ai/references/VERIFICATION-AND-CUTOVER.md": {
+    "mtime": 1798174223.6059623,
+    "seen": 1798182800.1910365,
+    "ast_hash": "6650b19709134608124bbf33a4f21d5d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-deep-agents-to-pydantic-ai-harness/SKILL.md": {
+    "mtime": 1798174223.648963,
+    "seen": 1798182800.1910396,
+    "ast_hash": "c579eb066f8abf05578f4f03beb78f08",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-deep-agents-to-pydantic-ai-harness/references/CONTEXT-AND-EXECUTION.md": {
+    "mtime": 1798174223.6499631,
+    "seen": 1798182800.1910427,
+    "ast_hash": "d28627f20b7af02d391a3692b23fa7d8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-deep-agents-to-pydantic-ai-harness/references/CORE-MIGRATION.md": {
+    "mtime": 1798174223.6499631,
+    "seen": 1798182800.1910455,
+    "ast_hash": "0784de973e1964bd53f1571d6723ad47",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-deep-agents-to-pydantic-ai-harness/references/HOSTS-AND-PROTOCOLS.md": {
+    "mtime": 1798174223.6499631,
+    "seen": 1798182800.1910484,
+    "ast_hash": "c9a665a72a3f66f78672f3b20252a624",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-deep-agents-to-pydantic-ai-harness/references/ORCHESTRATION-AND-RECOVERY.md": {
+    "mtime": 1798174223.6499631,
+    "seen": 1798182800.1910512,
+    "ast_hash": "6facd837b973343240198a468f7813ad",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-deep-agents-to-pydantic-ai-harness/references/TESTED-COMPOSITION.md": {
+    "mtime": 1798174223.6499631,
+    "seen": 1798182800.1910543,
+    "ast_hash": "efe6deb8076bfd5bc57fc9539fa07a10",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-deep-agents-to-pydantic-ai-harness/references/VALIDATION.md": {
+    "mtime": 1798174223.6499631,
+    "seen": 1798182800.1910574,
+    "ast_hash": "f8c69adbb9213fed08c6acc10a384951",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-google-adk-to-pydantic-ai/SKILL.md": {
+    "mtime": 1798174223.765965,
+    "seen": 1798182800.1910641,
+    "ast_hash": "ecf2a7a0b281993b409bc1380a0e13e3",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-google-adk-to-pydantic-ai/references/CONCEPT-MAPPING.md": {
+    "mtime": 1798174223.767965,
+    "seen": 1798182800.191067,
+    "ast_hash": "3fc20fb2f13d6f4c56fc8a5e7d8c18c6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-google-adk-to-pydantic-ai/references/SEMANTIC-GAPS.md": {
+    "mtime": 1798174223.767965,
+    "seen": 1798182800.1910698,
+    "ast_hash": "d3d4caff03f6ed4492cc2ed3647ab4c0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-google-adk-to-pydantic-ai/references/VERIFICATION-AND-CUTOVER.md": {
+    "mtime": 1798174223.767965,
+    "seen": 1798182800.191073,
+    "ast_hash": "11e37e0cbcde557bf6cddb0cdfbc4980",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-langchain-to-pydantic-ai/SKILL.md": {
+    "mtime": 1798174223.832966,
+    "seen": 1798182800.1910758,
+    "ast_hash": "f0b500ac48b8e84041e25be331f2947e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-langchain-to-pydantic-ai/references/CONCEPT-MAPPING.md": {
+    "mtime": 1798174223.832966,
+    "seen": 1798182800.1910787,
+    "ast_hash": "f8b33fbc5649640e160be71f28b1c2ef",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-langchain-to-pydantic-ai/references/DEEP-AGENTS-MAPPING.md": {
+    "mtime": 1798174223.832966,
+    "seen": 1798182800.1910815,
+    "ast_hash": "58e7afb7cf7504e68ac0c66cc18bef37",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-langchain-to-pydantic-ai/references/LOGFIRE-VERIFICATION.md": {
+    "mtime": 1798174223.833966,
+    "seen": 1798182800.1910844,
+    "ast_hash": "abf7c387423f727e3c1368b5b2a80558",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-langchain-to-pydantic-ai/references/SEMANTIC-GAPS.md": {
+    "mtime": 1798174223.833966,
+    "seen": 1798182800.191087,
+    "ast_hash": "b24b0d0f97728db25de5e194bbb7fecf",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-langchain-to-pydantic-ai/references/VERIFICATION-AND-CUTOVER.md": {
+    "mtime": 1798174223.833966,
+    "seen": 1798182800.1910899,
+    "ast_hash": "a2573d8c2818e6032eeb8f7cc944ff12",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-langchain-to-pydantic-ai/references/WORKAROUND-RECIPES.md": {
+    "mtime": 1798174223.833966,
+    "seen": 1798182800.1910927,
+    "ast_hash": "64ad12e093375f1c3aaa2f6c193f2fb6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-mastra-to-pydantic-ai/SKILL.md": {
+    "mtime": 1798174224.1509712,
+    "seen": 1798182800.1910956,
+    "ast_hash": "80274b44993052cfac6d1888377e4968",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-mastra-to-pydantic-ai/references/RESEARCH-AND-MAPPING.md": {
+    "mtime": 1798174224.1549711,
+    "seen": 1798182800.1910987,
+    "ast_hash": "eb553e30fdbde07854e7f7ed7ad2dc12",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-mastra-to-pydantic-ai/references/VERIFICATION-AND-CUTOVER.md": {
+    "mtime": 1798174224.1549711,
+    "seen": 1798182800.1911016,
+    "ast_hash": "1c8b28c6032e02395a285e3c82447fd0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-openai-agents-sdk-to-pydantic-ai/SKILL.md": {
+    "mtime": 1798174224.1529713,
+    "seen": 1798182800.1911042,
+    "ast_hash": "5e72345c0df0db2c250e5da8c0db31c9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-openai-agents-sdk-to-pydantic-ai/references/CONCEPT-MAPPING.md": {
+    "mtime": 1798174224.1549711,
+    "seen": 1798182800.1911073,
+    "ast_hash": "a3c0e8f71934a06a50711c5a2452ff40",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-openai-agents-sdk-to-pydantic-ai/references/VERIFICATION-AND-CUTOVER.md": {
+    "mtime": 1798174224.1549711,
+    "seen": 1798182800.1911101,
+    "ast_hash": "ad2a7a25c8ed196df1787642aff974fb",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-pi-to-pydantic-ai/SKILL.md": {
+    "mtime": 1798174224.1619713,
+    "seen": 1798182800.191113,
+    "ast_hash": "28448265bf09691ff0ee7586c049722f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-pi-to-pydantic-ai/references/RESEARCH-AND-MAPPING.md": {
+    "mtime": 1798174224.1639714,
+    "seen": 1798182800.1911159,
+    "ast_hash": "c794da162dc04849aef4518c72c383cf",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-pi-to-pydantic-ai/references/VERIFICATION-AND-CUTOVER.md": {
+    "mtime": 1798174224.1639714,
+    "seen": 1798182800.1911185,
+    "ast_hash": "86c24cd1ae06d92afa14112c4c7d8391",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-vercel-ai-sdk-and-eve-to-pydantic-ai/SKILL.md": {
+    "mtime": 1798174224.2769732,
+    "seen": 1798182800.1911213,
+    "ast_hash": "36a812ff444cc45d55ed8b9cad17a437",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-vercel-ai-sdk-and-eve-to-pydantic-ai/references/RESEARCH-AND-MAPPING.md": {
+    "mtime": 1798174224.2769732,
+    "seen": 1798182800.1911244,
+    "ast_hash": "3fcc565c05f9a41f2e9fbd735bb7ed65",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migrating-vercel-ai-sdk-and-eve-to-pydantic-ai/references/VERIFICATION-AND-CUTOVER.md": {
+    "mtime": 1798174224.2769732,
+    "seen": 1798182800.1911273,
+    "ast_hash": "7540e8641f02d9424ac2f683533de03e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/SKILL.md": {
+    "mtime": 1798174224.3149738,
+    "seen": 1798182800.1911302,
+    "ast_hash": "453856a1450ac26f1444b99e42441221",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/CODE-MODE.md": {
+    "mtime": 1798174224.3159738,
+    "seen": 1798182800.1911333,
+    "ast_hash": "a49814d874b2107f612acfd2b73ac707",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/CODING-AND-WORKSPACES.md": {
+    "mtime": 1798174224.3159738,
+    "seen": 1798182800.191136,
+    "ast_hash": "db7c9ca3c2f13b365258ccf0015150ba",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/CONTEXT-MANAGEMENT.md": {
+    "mtime": 1798174224.3159738,
+    "seen": 1798182800.1911387,
+    "ast_hash": "35fc5a102362dbcdfe339e35e4f7ea3b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/CONTROL-AND-SAFETY.md": {
+    "mtime": 1798174224.3159738,
+    "seen": 1798182800.1911416,
+    "ast_hash": "3eccc3251a21344e244f0c7443d7638a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/DELEGATION-AND-PLANNING.md": {
+    "mtime": 1798174224.3159738,
+    "seen": 1798182800.1911445,
+    "ast_hash": "4a33824b26c7a4eb9820867b42bfb004",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/HOSTED-INTEGRATIONS.md": {
+    "mtime": 1798174224.3159738,
+    "seen": 1798182800.191147,
+    "ast_hash": "d6c54cee5710ecd8a2dffc48f7c8f50a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/KNOWLEDGE-AND-MEMORY.md": {
+    "mtime": 1798174224.3159738,
+    "seen": 1798182800.1911497,
+    "ast_hash": "c00a167efc823346845657d3c0bb1242",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/RESEARCH-AND-BROWSING.md": {
+    "mtime": 1798174224.3159738,
+    "seen": 1798182800.1911526,
+    "ast_hash": "4caf2f581734a6957845728cd7705c81",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/RUNTIME-AND-EXTENSION.md": {
+    "mtime": 1798174224.3159738,
+    "seen": 1798182800.1911554,
+    "ast_hash": "8859b6b12200ac537ee2109ce5a5d183",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic-ai-harness/references/TESTING-AND-DEBUGGING.md": {
+    "mtime": 1798174224.3209739,
+    "seen": 1798182800.1911583,
+    "ast_hash": "a89673097a2b43ea445cb04aa4e1a7fd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pydantic/SKILL.md": {
+    "mtime": 1798174224.1639714,
+    "seen": 1798182800.1911612,
+    "ast_hash": "8b759321fc939e1d080697710b8e819a",
+    "semantic_hash": ""
+  },
+  "pahse 1.txt": {
+    "mtime": 1798176304.6885464,
+    "seen": 1798182800.1914272,
+    "ast_hash": "87228bc0bf76c59bf89e7c13d637f595",
+    "semantic_hash": ""
+  },
+  "phase 2.txt": {
+    "mtime": 1798176932.9692442,
+    "seen": 1798182800.1914313,
+    "ast_hash": "c725efd5ad1a24f2c864abf4176ee4e7",
+    "semantic_hash": ""
+  },
+  "phase 3.txt": {
+    "mtime": 1798177766.3994026,
+    "seen": 1798182800.1914344,
+    "ast_hash": "af9cc2fd3e75a0c3f406382cac1a3369",
+    "semantic_hash": ""
+  },
+  "srs.txt": {
+    "mtime": 1798173967.9004714,
+    "seen": 1798182800.1914372,
+    "ast_hash": "8ac9ed04faac407bf985d17077739d28",
     "semantic_hash": ""
   }
 }

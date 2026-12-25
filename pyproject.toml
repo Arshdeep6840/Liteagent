@@ -15,6 +15,7 @@ dependencies = [
     "httpx>=0.29.0",
     "mcp>=2.4.1",
     "pillow>=13.0.0",
+    "psutil>=7.2.2",
     "pydantic-ai>=2.84.0",
     "pydantic-settings>=2.16.4",
     "pypdf>=7.4.2",
@@ -30,7 +31,7 @@ voice = [
 ]
 
 [project.scripts]
-liteagent = "liteagent:main"
+liteagent = "liteagent.main:run"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

@@ -4,10 +4,16 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from liteagent.config import Settings, get_settings
-from liteagent.schemas import MessageResponse, SessionCreate, SessionResponse
+from liteagent.schemas import (
+    MessageResponse,
+    SessionCreate,
+    SessionMessagesResponse,
+    SessionResponse,
+    ToolTraceResponse,
+)
 from liteagent.security import verify_bearer_token
 
 router = APIRouter(
@@ -40,14 +46,38 @@ async def create_session(
     return SessionResponse(**row)
 
 
-@router.get("/sessions/{session_id}/messages", response_model=list[MessageResponse])
-async def list_session_messages(session_id: str, request: Request) -> list[MessageResponse]:
-    """Retrieve message history for a session."""
+@router.get("/sessions/{session_id}/messages", response_model=SessionMessagesResponse)
+async def list_session_messages(
+    session_id: str,
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> SessionMessagesResponse:
+    """Retrieve paginated message history and tool traces for a session."""
     db = request.app.state.db
     if await db.get_session(session_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Session '{session_id}' not found.",
         )
-    rows = await db.list_messages(session_id)
-    return [MessageResponse(**r) for r in rows]
+    rows = await db.get_messages(session_id, limit=limit, offset=offset)
+    traces = await db.get_session_tool_traces(session_id)
+    return SessionMessagesResponse(
+        session_id=session_id,
+        messages=[MessageResponse(**r) for r in rows],
+        tool_traces=[ToolTraceResponse(**t) for t in traces],
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_session(session_id: str, request: Request) -> Response:
+    """Delete a session and cascade to messages, task_runs, and tool_audit_log."""
+    deleted = await request.app.state.db.delete_session(session_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Session '{session_id}' not found.",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
