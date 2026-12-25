@@ -37,7 +37,9 @@ async def health_check(
     llm_reachable = await _probe_llm(settings.llm_base_url)
 
     mcp_client = getattr(request.app.state, "mcp_client", None)
+    db = getattr(request.app.state, "db", None)
     journal_mode = getattr(request.app.state, "journal_mode", "unknown")
+    schema_version = await db.get_schema_version() if db is not None else 0
     statuses = mcp_client.server_statuses() if mcp_client is not None else {}
     active = mcp_client.active_server_count() if mcp_client is not None else 0
 
@@ -47,6 +49,7 @@ async def health_check(
         llm_reachable=llm_reachable,
         rss_mb=rss_mb,
         active_mcp_servers=active,
+        schema_version=schema_version,
         version=__version__,
         journal_mode=journal_mode,
         mcp_servers=statuses,

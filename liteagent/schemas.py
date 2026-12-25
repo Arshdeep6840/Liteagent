@@ -15,6 +15,7 @@ class HealthResponse(BaseModel):
     llm_reachable: bool = False
     rss_mb: float
     active_mcp_servers: int = 0
+    schema_version: int = 0
     version: str = ""
     journal_mode: str = "unknown"
     mcp_servers: dict[str, str] = Field(default_factory=dict)

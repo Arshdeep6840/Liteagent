@@ -1,42 +1,42 @@
 # Graph Report - pa  (2026-12-25)
 
 ## Corpus Check
-- 256 files · ~259,928 words
+- 259 files · ~261,928 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 59 file(s) not represented in the graph (top: (none) 9, .xcconfig 8, .xml 7)
+- Unclassified: 60 file(s) not represented in the graph (top: (none) 9, .xml 8, .xcconfig 8)
 
 ## Summary
-- 2699 nodes · 4402 edges · 200 communities (154 shown, 46 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 330 edges (avg confidence: 0.88)
+- 2770 nodes · 4520 edges · 209 communities (162 shown, 47 thin omitted)
+- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 339 edges (avg confidence: 0.88)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `372f01ee`
+- Built from commit: `adb5bc94`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - MCPClientManager
 - Settings
-- rag/store.py
+- soak_test.py
 - LazyWhisperSTT
 - write_file
 - .request_approval
 - local_llm.dart
 - _MCPPolicyToolset
-- test_api_stream.py
+- _build_test_app
 - _MCPServerWorker
 - get_metrics
-- runtime.py
+- engine.py
 - Task Reference Map
 - liteagent
 - LiteAgent
-- RAGStore
+- test_rag_hybrid.py
 - api_client.dart
 - chat_screen.dart
 - Database
 - pubspec.yaml
-- utc_now_iso
+- test_scheduled_jobs_sql_check_and_unattended_hitl_pause
 - knowledge_drawer.dart
 - settings_sheet.dart
 - share_handler.dart
@@ -45,7 +45,7 @@
 - ModelRouter
 - run_tool_eval.py
 - secure_storage.dart
-- AgentRuntime
+- model_manager.dart
 - tools.py
 - MemoryStore
 - widget_test.dart
@@ -56,7 +56,7 @@
 - configure_logging
 - Match testing to the slice
 - task_queue.dart
-- json
+- asyncio
 - session_events
 - backup_db.sh
 - test_jobs_api_auth_cron_crud_trigger_and_watcher_guard
@@ -70,11 +70,11 @@
 - Upgrade notes
 - Match testing to the slice
 - jobs_screen.dart
-- schemas.py
+- mcp_client.py
 - RouteOutput
 - migrating-deep-agents-to-pydantic-ai-harness/SKILL.md
 - MCP Server Builder
-- asyncio
+- watch_model_upgrade.py
 - LazyPiperTTS
 - list_memories
 - Concept Mapping
@@ -97,7 +97,7 @@
 - Configure a feature in a Logfire project
 - Context Management
 - Delegation and Planning
-- configure_logging
+- _build_sessions_app
 - Agents Core
 - Tools Advanced
 - Evaluate AI code with Logfire
@@ -129,7 +129,7 @@
 - Python Integration Reference
 - Python Logging Patterns
 - Direct REST API
-- Verification and Cutover
+- .initialize
 - Testing and Debugging
 - win32_window.cpp
 - logfire-frontend/SKILL.md
@@ -137,7 +137,7 @@
 - Logfire Schema Reference
 - Verify operational semantics
 - Sandbox workspaces
-- sessions.py
+- delete_session
 - Native Tools
 - Testing and Debugging
 - Coverage Expansion Map
@@ -165,6 +165,7 @@
 - interface
 - interface
 - setup_tailscale.sh
+- test_voice_api.py
 - Dependency Injection
 - Parameter Models
 - Path Operations and Routing
@@ -177,31 +178,33 @@
 - main.py
 - LiteAgent Eval & Security Tester
 - JavaScript Framework Setup
-- test_agent_runtime_stream.py
+- utc_now_iso
 - FlutterWindow
 - Runtime and Extension
-- resolve_safe_path
+- RAGStore
 - liteagent-hub
 - Win32Window
 - manifest.json
 - .MessageHandler
+- OllamaEmbedder
 - read_file
 - Knowledge and Memory
 - Building with Pydantic AI Harness
-- ToolSpec
-- decide_approval
+- MemoryExtractor
 - analysis_options.yaml
 - windows/flutter/generated_plugin_registrant.cc
-- Point
-- Size
+- .Create
+- create_memory
 - MainActivity.kt
 - liteagent_app
 - LaunchImage.imageset/README.md
+- Concept Mapping
+- Peers
 
 ## God Nodes (most connected - your core abstractions)
-1. `Database` - 97 edges
+1. `Database` - 102 edges
 2. `Settings` - 66 edges
-3. `_build_test_app()` - 35 edges
+3. `_build_test_app()` - 37 edges
 4. `MCPClientManager` - 33 edges
 5. `RAGStore` - 32 edges
 6. `OllamaEmbedder` - 31 edges
@@ -211,45 +214,57 @@
 10. `Task Reference Map` - 27 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Validate Output Against Your Domain` --references--> `run()`  [INFERRED]
-  .agents/skills/building-pydantic-ai-agents/references/AGENTS-CORE.md → liteagent/main.py
+- `Stores` --references--> `MemoryStore`  [INFERRED]
+  .agents/skills/pydantic-ai-harness/references/KNOWLEDGE-AND-MEMORY.md → liteagent/memory/store.py
+- `Write metadata (who wrote a file)` --references--> `MemoryStore`  [INFERRED]
+  .agents/skills/pydantic-ai-harness/references/KNOWLEDGE-AND-MEMORY.md → liteagent/memory/store.py
+- `Bounded injection and search` --references--> `read_file()`  [INFERRED]
+  .agents/skills/pydantic-ai-harness/references/KNOWLEDGE-AND-MEMORY.md → mcp_servers/workspace_fs.py
+- `BrowserUse` --references--> `read_file()`  [INFERRED]
+  .agents/skills/pydantic-ai-harness/references/RESEARCH-AND-BROWSING.md → mcp_servers/workspace_fs.py
 - `Intercept Agent Lifecycle with Hooks` --references--> `run()`  [INFERRED]
   .agents/skills/building-pydantic-ai-agents/references/CAPABILITIES-AND-HOOKS.md → liteagent/main.py
-- `Streaming, testing, and observability` --references--> `run()`  [INFERRED]
-  .agents/skills/migrating-langchain-to-pydantic-ai/references/CONCEPT-MAPPING.md → liteagent/main.py
-- ``run()` and `run_stream()` are not interchangeable` --references--> `run()`  [INFERRED]
-  .agents/skills/migrating-langchain-to-pydantic-ai/references/SEMANTIC-GAPS.md → liteagent/main.py
-- `Core agent and tools` --references--> `run()`  [INFERRED]
-  .agents/skills/migrating-openai-agents-sdk-to-pydantic-ai/references/CONCEPT-MAPPING.md → liteagent/main.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (200 total, 46 thin omitted)
+## Communities (209 total, 47 thin omitted)
 
 ### Community 0 - "MCPClientManager"
-Cohesion: 0.09
-Nodes (8): ApprovalManager, SessionEventBus, MCPClientManager, AgentRuntime, lifespan(), test_event_bus_cross_device_sync_and_tool_toggle(), test_late_join_approval_replay_and_zero_queue_leaks(), test_scheduled_jobs_sql_check_and_unattended_hitl_pause()
+Cohesion: 0.06
+Nodes (12): SessionEventBus, MCPClientManager, AgentRuntime, _run_agent_stream(), _worker(), SSEDoneEvent, SSEErrorEvent, SSEStatusEvent (+4 more)
 
 ### Community 1 - "Settings"
-Cohesion: 0.12
-Nodes (6): get_settings(), Settings, test_cors_rejects_wildcard_with_bearer_auth(), test_resolve_safe_path_blocks_traversal_prefix_null_and_symlinks(), test_settings_rejects_short_token_and_non_loopback(), test_verify_bearer_token_rejects_missing_or_wrong_tokens()
+Cohesion: 0.06
+Nodes (15): cancel_task(), chat_stream(), get_task_run(), _resolve_session(), health_check(), _probe_llm(), create_session(), get_settings() (+7 more)
 
-### Community 2 - "rag/store.py"
-Cohesion: 0.11
-Nodes (5): health_check(), _probe_llm(), main(), _c_heap_bytes(), main()
+### Community 2 - "soak_test.py"
+Cohesion: 0.24
+Nodes (4): _c_heap_bytes(), main(), run_soak(), test_soak_rss_and_fd_stability()
 
 ### Community 4 - "write_file"
-Cohesion: 0.15
+Cohesion: 0.16
 Nodes (9): Attach a workspace, or the run fails, FileSystem, Permissions, RequireVerification, PlanMode and PlanModeGuard, search_knowledge_base(), list_files(), _workspace_root() (+1 more)
 
-### Community 6 - "local_llm.dart"
-Cohesion: 0.06
-Nodes (27): apiClient, checkNow, dispose, HubConnectivityWatcher, HubMode, isOnline, _mode, pollInterval (+19 more)
+### Community 5 - ".request_approval"
+Cohesion: 0.10
+Nodes (4): ApprovalOutcome, _PendingEntry, _on_created(), _validate_modified()
 
-### Community 8 - "test_api_stream.py"
-Cohesion: 0.09
-Nodes (15): _build_test_app(), _live_server(), test_cancellation_and_crashed_mcp_server_isolation(), test_hitl_approve_modify_reject_and_timeout(), test_sse_streaming_and_health_rss(), test_hitl_approve_reject_and_modify_rejects_traversal_422(), _drive_modify(), _drive_reject() (+7 more)
+### Community 6 - "local_llm.dart"
+Cohesion: 0.10
+Nodes (18): _backend, dispose, disposeWeights, ensureLoaded, generate, idleTimeout, _idleTimer, init (+10 more)
+
+### Community 7 - "_MCPPolicyToolset"
+Cohesion: 0.13
+Nodes (3): ToolSpec, _MCPPolicyToolset, RuntimeDeps
+
+### Community 8 - "_build_test_app"
+Cohesion: 0.06
+Nodes (21): estimate_tokens(), prune_history_to_budget(), _parse_sse(), test_context_limit_env_alias_and_80_percent_pruning(), test_max_steps_and_task_timeout_cutoffs(), test_midstream_cancel_via_endpoint_and_disconnect(), test_sse_event_ordering_and_step_checkpoint_api(), test_validation_error_retry_and_two_retry_tool_error_recovery() (+13 more)
+
+### Community 11 - "engine.py"
+Cohesion: 0.08
+Nodes (4): LiteAgent Architecture & Guardrails, NotificationService, resolve_safe_path(), test_resolve_safe_path_blocks_traversal_prefix_null_and_symlinks()
 
 ### Community 14 - "Task Reference Map"
 Cohesion: 0.07
@@ -259,9 +274,9 @@ Nodes (27): Add Capabilities to an Agent, Advanced and Less Common Features, App
 Cohesion: 0.29
 Nodes (6): 1. Prerequisites & Models (PC Hub), 2. Run Hub + Built-in Web UI (PC), 3. Run Flutter Desktop, Web & Mobile App (`app/`), 4. Private Mesh Networking (Mobile Remote Access), 5. Optional: Tier 2 Docker Sandbox, Backups & Tests, LiteAgent
 
-### Community 17 - "RAGStore"
-Cohesion: 0.07
-Nodes (23): build_memory_vector_table_sql(), build_vector_table_sql(), lifespan(), OllamaEmbedder, RAGStore, _get_store(), _evaluate_rag(), _fake_embed() (+15 more)
+### Community 17 - "test_rag_hybrid.py"
+Cohesion: 0.16
+Nodes (12): _evaluate_rag(), _fake_embed(), _fake_embed(), _build_minimal_pdf(), _deterministic_embed(), test_background_queue_concurrency(), _fake_embed(), test_extractors_reindex_four_table_cascade_and_eval_recall() (+4 more)
 
 ### Community 18 - "api_client.dart"
 Cohesion: 0.04
@@ -272,20 +287,20 @@ Cohesion: 0.05
 Nodes (36): apiClient, _approvals, _bootstrap, _buildEmptyState, _buildSidebar, ChatScreen, _ChatScreenState, _chatSub (+28 more)
 
 ### Community 21 - "pubspec.yaml"
-Cohesion: 0.08
-Nodes (24): dependencies, file_picker, flutter, flutter_local_notifications, flutter_secure_storage, http, llama_cpp_dart, path (+16 more)
+Cohesion: 0.07
+Nodes (26): dependencies, crypto, file_picker, flutter, flutter_local_notifications, flutter_secure_storage, http, llama_cpp_dart (+18 more)
 
-### Community 22 - "utc_now_iso"
-Cohesion: 0.09
-Nodes (5): utc_now_iso(), test_40_concurrent_wal_reads_and_writes(), test_foreign_key_and_check_constraints(), test_wal_mode_and_per_connection_pragmas(), test_metrics_auth_and_seven_day_aggregation()
+### Community 22 - "test_scheduled_jobs_sql_check_and_unattended_hitl_pause"
+Cohesion: 0.11
+Nodes (4): test_40_concurrent_wal_reads_and_writes(), test_foreign_key_and_check_constraints(), test_wal_mode_and_per_connection_pragmas(), test_scheduled_jobs_sql_check_and_unattended_hitl_pause()
 
 ### Community 23 - "knowledge_drawer.dart"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (12): apiClient, build, createState, dispose, _docs, initState, KnowledgeDrawer, _KnowledgeDrawerState (+4 more)
 
 ### Community 24 - "settings_sheet.dart"
-Cohesion: 0.08
-Nodes (19): build, apiClient, build, configStore, createState, dispose, _health, initState (+11 more)
+Cohesion: 0.07
+Nodes (23): build, OfflineModelManager, apiClient, build, configStore, createState, dispose, _downloading (+15 more)
 
 ### Community 25 - "share_handler.dart"
 Cohesion: 0.06
@@ -311,21 +326,21 @@ Nodes (6): format_markdown_scorecard(), main(), run_eval(), mock_fn(), _sample_a
 Cohesion: 0.17
 Nodes (8): _hubUrlKey, loadApiToken, loadHubUrl, saveConfig, SecureConfigStore, _storage, _tokenKey, _FakeSecureStorage
 
-### Community 31 - "AgentRuntime"
-Cohesion: 0.17
-Nodes (6): _run_agent_stream(), _worker(), SSEDoneEvent, SSEErrorEvent, SSEStatusEvent, SSETokenEvent
+### Community 31 - "model_manager.dart"
+Cohesion: 0.05
+Nodes (30): activateModel, _activeModelPath, add, cancelDownload, _cancelled, _client, close, _defaultFreeBytes (+22 more)
 
 ### Community 32 - "tools.py"
-Cohesion: 0.17
-Nodes (5): list_tools(), _to_tool_response(), toggle_tool(), ToolResponse, ToolToggleRequest
+Cohesion: 0.28
+Nodes (3): list_tools(), _to_tool_response(), toggle_tool()
 
 ### Community 33 - "MemoryStore"
-Cohesion: 0.06
-Nodes (15): Bounded injection and search, Memory, Namespaces (multi-user), Pixeltable catalog, Several memories on one agent, Stores, Write metadata (who wrote a file), ExtractedMemories (+7 more)
+Cohesion: 0.08
+Nodes (8): ExtractedMemories, ExtractedMemoryItem, validate_safe_memory_content(), MemoryStore, _normalize_row(), _embed_vec(), test_memory_crud_dedup_cascade_and_injection(), _fake_embed()
 
 ### Community 34 - "widget_test.dart"
-Cohesion: 0.07
-Nodes (15): close, data, dispose, disposed, generate, init, initialized, insertTask (+7 more)
+Cohesion: 0.05
+Nodes (20): dispose, disposed, generate, init, main, close, data, dispose (+12 more)
 
 ### Community 35 - "Match testing to the slice"
 Cohesion: 0.07
@@ -336,12 +351,16 @@ Cohesion: 0.07
 Nodes (24): AI SDK Core and UI ownership map, Do not collapse distinct state, Eve ownership map, Gate on the installed AI SDK version, Primary documentation, Research and concept mapping, AI SDK UI and cross-language boundaries, Approvals and protected effects (+16 more)
 
 ### Community 37 - "approval_card.dart"
-Cohesion: 0.12
-Nodes (13): approval, ApprovalCard, _ApprovalCardState, _argsCtrl, build, createState, dispose, initState (+5 more)
+Cohesion: 0.07
+Nodes (21): approval, _argsCtrl, build, createState, dispose, initState, _remaining, _submit (+13 more)
 
 ### Community 38 - "test_vision_pipeline.py"
-Cohesion: 0.09
-Nodes (11): cancel_task(), chat_stream(), get_task_run(), _resolve_session(), ChatStreamRequest, preprocess_base64_image(), preprocess_image(), test_multimodal_chat_routes_to_vision_model_and_records_metrics() (+3 more)
+Cohesion: 0.19
+Nodes (6): preprocess_base64_image(), preprocess_image(), test_multimodal_chat_routes_to_vision_model_and_records_metrics(), _model_factory(), vision_fn(), test_preprocess_image_strips_exif_downscales_and_enforces_10mb()
+
+### Community 39 - "configure_logging"
+Cohesion: 0.15
+Nodes (3): configure_logging(), JsonFormatter, TokenRedactingFilter
 
 ### Community 40 - "Match testing to the slice"
 Cohesion: 0.08
@@ -351,17 +370,33 @@ Nodes (21): Ownership map, Primary documentation, Research and concept mapping, 
 Cohesion: 0.11
 Nodes (15): close, _database, _db, enqueue, flushAll, _flushing, insertTask, listPending (+7 more)
 
-### Community 47 - "rag/store.py"
+### Community 42 - "asyncio"
+Cohesion: 0.10
+Nodes (5): ApprovalManager, _cleanup_container(), _live_server(), test_watch_model_upgrade_cli_and_failure_gate(), test_sandbox_shell_mandatory_hitl_gate()
+
+### Community 45 - "test_jobs_api_auth_cron_crud_trigger_and_watcher_guard"
 Cohesion: 0.12
-Nodes (4): chunk_text(), _wrap_long_lines(), extract_text(), _IngestJob
+Nodes (3): lifespan(), ProactiveScheduler, test_jobs_api_auth_cron_crud_trigger_and_watcher_guard()
+
+### Community 46 - "ingest_rag"
+Cohesion: 0.24
+Nodes (3): delete_rag_doc(), ingest_rag(), search_rag()
+
+### Community 47 - "rag/store.py"
+Cohesion: 0.14
+Nodes (5): chunk_text(), _wrap_long_lines(), extract_text(), _IngestJob, wrap_untrusted_content()
 
 ### Community 48 - "memory.py"
-Cohesion: 0.13
-Nodes (6): create_memory(), delete_memory(), MemoryCreateRequest, MemoryResponse, MemoryUpdateRequest, update_memory()
+Cohesion: 0.20
+Nodes (3): delete_memory(), MemoryUpdateRequest, update_memory()
 
 ### Community 49 - "Semantic Gaps"
 Cohesion: 0.08
 Nodes (20): Concept Mapping, Routing rules, Agent transfer and delegated tasks, Callbacks and plugins, Events and streaming, Human input, approval, and authentication, Provider-native and platform features, Semantic Gaps (+12 more)
+
+### Community 50 - "run_shell_command"
+Cohesion: 0.12
+Nodes (6): build_docker_command(), run_shell_command(), _workspace_root(), _wrap_untrusted(), test_build_docker_command_hardened_flags_and_escape_block(), test_sandbox_shell_network_block_timeout_and_output_cap()
 
 ### Community 51 - "Match testing to the slice"
 Cohesion: 0.09
@@ -380,12 +415,12 @@ Cohesion: 0.09
 Nodes (19): Ownership map, Primary documentation, Research and concept mapping, Approvals and protected effects, Build a contract ledger, Coding and shell agents, Completion criterion, Dependency and cutover checks (+11 more)
 
 ### Community 56 - "jobs_screen.dart"
-Cohesion: 0.07
-Nodes (27): apiClient, build, _createJobDialog, createState, init, _initialized, initState, _jobs (+19 more)
+Cohesion: 0.06
+Nodes (31): ApprovalCard, _ApprovalCardState, apiClient, build, _createJobDialog, createState, init, _initialized (+23 more)
 
-### Community 57 - "schemas.py"
-Cohesion: 0.10
-Nodes (12): _on_created(), DocumentResponse, HealthResponse, MessageResponse, RAGIngestPathRequest, RAGSearchRequest, SessionMessagesResponse, SSEApprovalRequiredEvent (+4 more)
+### Community 57 - "mcp_client.py"
+Cohesion: 0.11
+Nodes (3): _sanitize_fts5_query(), SSEToolResultEvent, SSEToolStartEvent
 
 ### Community 59 - "migrating-deep-agents-to-pydantic-ai-harness/SKILL.md"
 Cohesion: 0.09
@@ -395,17 +430,17 @@ Nodes (15): Context and Execution, Core Migration, Hosts and Protocols, Explicit
 Cohesion: 0.10
 Nodes (20): Automatic Widget Registration, Automatic Widget Registration, Best Practices, Common Patterns, Content Security Policy (CSP), Custom OpenAI Metadata, Defining Prompts, Defining Resources (+12 more)
 
-### Community 61 - "asyncio"
-Cohesion: 0.12
-Nodes (8): benchmark_candidate(), _build_tool_schemas(), format_comparison_table(), main(), build_args_model(), test_watch_model_upgrade_cli_and_failure_gate(), test_online_wal_backup_integrity_and_rotation(), test_voice_auth_caps_and_lazy_idle_unload()
+### Community 61 - "watch_model_upgrade.py"
+Cohesion: 0.15
+Nodes (6): benchmark_candidate(), _build_tool_schemas(), format_comparison_table(), main(), build_args_model(), test_watch_model_upgrade_benchmark()
 
 ### Community 63 - "list_memories"
-Cohesion: 0.18
-Nodes (5): list_memories(), ingest_rag(), list_rag_docs(), list_session_messages(), list_sessions()
+Cohesion: 0.23
+Nodes (3): list_memories(), list_rag_docs(), list_sessions()
 
 ### Community 64 - "Concept Mapping"
 Cohesion: 0.14
-Nodes (11): Concept Mapping, Core agent and tools, Guardrails and hooks, Orchestration, State, sessions, and approval, Streaming and observability, Completion, Migrate OpenAI Agents SDK to Pydantic AI (+3 more)
+Nodes (11): Characterize the source, Classify every observed contract, Completion checklist, Cut over, Proportionate tests, Verification and Cutover, Completion, Migrate OpenAI Agents SDK to Pydantic AI (+3 more)
 
 ### Community 65 - "Control and Safety"
 Cohesion: 0.10
@@ -424,8 +459,8 @@ Cohesion: 0.11
 Nodes (18): Build Custom Toolsets, Models, or Agents, Build Multi-Step Workflows with Graphs, Call the Model Without Using an Agent, Compare two versions of a flow, Coordinate Multiple Agents, Evaluate a multi-agent flow as one unit, Generate Images, Handle MCP Tool Errors (+10 more)
 
 ### Community 69 - "Coding Agents and Workspaces"
-Cohesion: 0.17
-Nodes (12): AnnounceWorkingDirectory, Coding Agents and Workspaces, Durable execution, Freehand, LocalStack, Macroscope, RepoContext, ReportStaleFiles (+4 more)
+Cohesion: 0.13
+Nodes (15): AnnounceWorkingDirectory, BubblewrappedWorkspace, Coding Agents and Workspaces, Durable execution, Freehand, LocalStack, Macroscope, Remote hosts and bubblewrap (+7 more)
 
 ### Community 70 - "Going to Production"
 Cohesion: 0.12
@@ -452,12 +487,12 @@ Cohesion: 0.13
 Nodes (15): Configure the server's `root_path` behind a proxy, Group repeated parameters in a Pydantic model, Inject resources shared across requests, Migrate HTTP clients and tests from `httpx` to `httpx2`, Move parameter and dependency declarations into `Annotated`, Other patterns to check when present, Pydantic v1 models and settings, Replace Uvicorn startup commands with the FastAPI CLI (+7 more)
 
 ### Community 77 - "web_search.py"
-Cohesion: 0.14
-Nodes (9): 1. Built-in Web UI (`client/index.html` at `http://127.0.0.1:8000/`), 2. Desktop (PC Hub + Flutter Desktop on Linux / macOS / Windows), 3. Mobile (Flutter App on Android & iOS), LiteAgent Features by Device (Web, Desktop & Mobile), fetch_url(), search_web(), _validate_public_url(), wrap_untrusted_content() (+1 more)
+Cohesion: 0.15
+Nodes (8): 1. Built-in Web UI (`client/index.html` at `http://127.0.0.1:8000/`), 2. Desktop (PC Hub + Flutter Desktop on Linux / macOS / Windows), 3. Mobile (Flutter App on Android & iOS), LiteAgent Features by Device (Web, Desktop & Mobile), fetch_url(), search_web(), _validate_public_url(), test_web_search_and_fetch_wrap_untrusted_content()
 
 ### Community 80 - "run"
-Cohesion: 0.14
-Nodes (15): Run Methods and Streaming, Architecture and Decisions, Building AI Agents with Pydantic AI, Common Gotchas, Key Practices, Realtime (speech-to-speech) sessions, Task-Family References, Task Routing Table (+7 more)
+Cohesion: 0.18
+Nodes (12): Run Methods and Streaming, Validate Output Against Your Domain, Architecture and Decisions, Building AI Agents with Pydantic AI, Common Gotchas, Key Practices, Task-Family References, Task Routing Table (+4 more)
 
 ### Community 81 - "Capabilities and Hooks"
 Cohesion: 0.14
@@ -476,16 +511,16 @@ Cohesion: 0.14
 Nodes (14): Context Management, ConvertFiles, Harness compaction vs provider-native compaction, LabelCrossModelHistory, Media externalization (not a capability), Observe instead of edit: WarnNearLimits and ReportContextUsage, Pick a capability, Pins, receipts, and manual compaction (+6 more)
 
 ### Community 85 - "Delegation and Planning"
-Cohesion: 0.11
-Nodes (19): AdaptiveReasoning, Advisor, BackgroundTools, DelegatedTask, Delegation and Planning, DelegationReports, DynamicWorkflow, Implementing a custom `PeerNetwork` (e.g. Postgres) (+11 more)
+Cohesion: 0.14
+Nodes (14): AdaptiveReasoning, Advisor, BackgroundTools, DelegatedTask, Delegation and Planning, DelegationReports, DynamicWorkflow, Planning (+6 more)
 
-### Community 86 - "configure_logging"
+### Community 86 - "_build_sessions_app"
 Cohesion: 0.21
-Nodes (5): configure_logging(), _build_sessions_app(), lifespan(), test_sessions_auth_required_on_all_routes(), test_sessions_crud_pagination_traces_and_cascade_delete()
+Nodes (4): _build_sessions_app(), test_health_unauthenticated_and_logging_redacts_token(), test_sessions_auth_required_on_all_routes(), test_sessions_crud_pagination_traces_and_cascade_delete()
 
 ### Community 87 - "Agents Core"
-Cohesion: 0.14
-Nodes (14): Agents Core, Choose or Configure Models, Create a Basic Agent, Define Agents Declaratively with Specs, Dependency Injection, Give the Model a Way to Say It Doesn't Know, Handle Provider Failures, Keep Anthropic Inference in the US (+6 more)
+Cohesion: 0.15
+Nodes (13): Agents Core, Choose or Configure Models, Create a Basic Agent, Define Agents Declaratively with Specs, Dependency Injection, Give the Model a Way to Say It Doesn't Know, Handle Provider Failures, Keep Anthropic Inference in the US (+5 more)
 
 ### Community 88 - "Tools Advanced"
 Cohesion: 0.15
@@ -512,8 +547,8 @@ Cohesion: 0.17
 Nodes (12): BrowserUse, CDPBrowser, ComputerUse, ExaSearch and ExaAgent, FirecrawlSearch, KeenableSearch, PlaywrightBrowser, Research and Browsing (+4 more)
 
 ### Community 94 - "Quick-Start Patterns"
-Cohesion: 0.18
-Nodes (11): Add Lifecycle Hooks, Add Tools to an Agent, Choose the Model, Create a Basic Agent, Define Agent from YAML Spec, Dependency Injection, Quick-Start Patterns, Set Up Observability and Model Access (+3 more)
+Cohesion: 0.17
+Nodes (12): Add Lifecycle Hooks, Add Tools to an Agent, Choose the Model, Create a Basic Agent, Define Agent from YAML Spec, Dependency Injection, Quick-Start Patterns, Realtime (speech-to-speech) sessions (+4 more)
 
 ### Community 95 - "logfire-coding-agents/SKILL.md"
 Cohesion: 0.18
@@ -528,7 +563,7 @@ Cohesion: 0.18
 Nodes (11): Agent specs, Approval and output size, Choose a capability, Hosted Integrations, How `auth` resolves, `read_only`, See also, Servers not listed: core `MCP` (+3 more)
 
 ### Community 98 - "utils.cpp"
-Cohesion: 0.13
+Cohesion: 0.19
 Nodes (4): wWinMain(), CreateAndAttachConsole(), GetCommandLineArguments(), Utf8FromUtf16()
 
 ### Community 99 - "Capabilities on Demand"
@@ -603,17 +638,17 @@ Nodes (8): Custom Metrics, Exceptions, Log Levels, Nested Spans, Python Logging 
 Cohesion: 0.25
 Nodes (8): Authentication, curl examples, Direct REST API, Endpoint, JavaScript (fetch), JSON body, Python (httpx), Response formats
 
-### Community 119 - "Verification and Cutover"
-Cohesion: 0.33
-Nodes (6): Characterize the source, Classify every observed contract, Completion checklist, Cut over, Proportionate tests, Verification and Cutover
+### Community 119 - ".initialize"
+Cohesion: 0.10
+Nodes (7): build_memory_vector_table_sql(), build_vector_table_sql(), _migrate_v1_baseline(), lifespan(), test_failed_migration_rolls_back_atomically(), test_fresh_db_sets_user_version_and_reports_in_health(), test_upgrade_from_user_version_zero_preserves_data()
 
 ### Community 120 - "Testing and Debugging"
 Cohesion: 0.22
 Nodes (9): AskUser with a Scripted Answerer, Capture Spans, CodeMode: Drive `run_code` Directly, Debug Common Failures, FileSystem, Shell, and Coder on a Temp Workspace, Memory with an In-Memory Store, See also, Testing and Debugging (+1 more)
 
 ### Community 121 - "win32_window.cpp"
-Cohesion: 0.11
-Nodes (8): Win32Window::Destroy(), Win32Window::Show(), EnableNonClientDpiScaling, Scale(), Win32Window::Win32Window(), WindowClassRegistrar, class_registered_, instance_
+Cohesion: 0.13
+Nodes (7): Win32Window::GetClientArea(), Win32Window::GetHandle(), Win32Window::Show(), EnableNonClientDpiScaling, WindowClassRegistrar, class_registered_, instance_
 
 ### Community 122 - "logfire-frontend/SKILL.md"
 Cohesion: 0.33
@@ -634,10 +669,6 @@ Nodes (7): Concurrency and limits, Harness features, Observability, Persistence 
 ### Community 127 - "Sandbox workspaces"
 Cohesion: 0.29
 Nodes (7): Agent37Sandbox, BoxLiteSandbox, DockerContainer, KubernetesSandbox, OpenSandbox, Sandbox workspaces, SmolSandbox
-
-### Community 128 - "sessions.py"
-Cohesion: 0.18
-Nodes (4): create_session(), delete_session(), SessionCreate, SessionResponse
 
 ### Community 130 - "Native Tools"
 Cohesion: 0.33
@@ -743,6 +774,10 @@ Nodes (4): interface, default_prompt, display_name, short_description
 Cohesion: 0.40
 Nodes (4): interface, default_prompt, display_name, short_description
 
+### Community 157 - "test_voice_api.py"
+Cohesion: 0.10
+Nodes (4): LazyWhisperSTT, test_lazy_voice_endpoints_and_idle_unload(), test_online_wal_backup_integrity_and_rotation(), test_voice_auth_caps_and_lazy_idle_unload()
+
 ### Community 158 - "Dependency Injection"
 Cohesion: 0.50
 Nodes (4): Class dependencies, Dependencies with `yield` and `scope`, Dependency Injection, Limit dependency concurrency
@@ -780,16 +815,12 @@ Cohesion: 0.50
 Nodes (4): Cloudflare Tail Workers, Cloudflare Workers, Cloudflare Workers And Deno, Deno
 
 ### Community 167 - "main.py"
-Cohesion: 0.08
-Nodes (7): _default_cors_origins(), sanitize_untrusted_text(), strip_external_markdown_images(), verify_bearer_token(), test_lazy_voice_endpoints_and_idle_unload(), test_redteam_poisoned_payloads_blocked_before_tier2_execution(), test_redteam_split_unicode_markdown_exfil_and_token_isolation()
+Cohesion: 0.05
+Nodes (21): decide_approval(), list_session_messages(), ApprovalDecisionRequest, ApprovalDecisionResponse, ChatStreamRequest, DocumentResponse, MessageResponse, RAGIngestPathRequest (+13 more)
 
 ### Community 169 - "JavaScript Framework Setup"
 Cohesion: 0.67
 Nodes (3): Current Defaults, JavaScript Framework Setup, Runtime Routing
-
-### Community 172 - "test_agent_runtime_stream.py"
-Cohesion: 0.13
-Nodes (8): estimate_tokens(), prune_history_to_budget(), _parse_sse(), test_context_limit_env_alias_and_80_percent_pruning(), test_max_steps_and_task_timeout_cutoffs(), test_midstream_cancel_via_endpoint_and_disconnect(), test_sse_event_ordering_and_step_checkpoint_api(), test_validation_error_retry_and_two_retry_tool_error_recovery()
 
 ### Community 173 - "FlutterWindow"
 Cohesion: 0.11
@@ -799,17 +830,13 @@ Nodes (6): FlutterWindow::OnDestroy(), FlutterWindow, flutter_controller_, Flutt
 Cohesion: 0.11
 Nodes (19): AbsurdDurability, ACP server (experimental), AWSLambdaDurability, AzureDurableTaskDurability, CapabilityCreation, Conversation stores, DynamicOutput, GitHub Agentic Workflows (+11 more)
 
-### Community 175 - "resolve_safe_path"
-Cohesion: 0.15
-Nodes (8): LiteAgent Architecture & Guardrails, _validate_modified(), resolve_safe_path(), build_docker_command(), _cleanup_container(), run_shell_command(), _workspace_root(), _wrap_untrusted()
-
 ### Community 176 - "liteagent-hub"
 Cohesion: 0.12
 Nodes (15): context, dockerfile, LITEAGENT_DB_PATH, LITEAGENT_HOST, LITEAGENT_PORT, LITEAGENT_WORKSPACE_ROOT, build, container_name (+7 more)
 
 ### Community 177 - "Win32Window"
-Cohesion: 0.18
-Nodes (7): FlutterWindow::OnCreate(), Win32Window::GetClientArea(), Win32Window::OnCreate(), Win32Window, child_content_, quit_on_close_, window_handle_
+Cohesion: 0.17
+Nodes (7): FlutterWindow::OnCreate(), Win32Window::Destroy(), Win32Window::OnCreate(), Win32Window, child_content_, quit_on_close_, window_handle_
 
 ### Community 178 - "manifest.json"
 Cohesion: 0.18
@@ -820,48 +847,56 @@ Cohesion: 0.25
 Nodes (7): Workspaces, BenchmarkInstructions, Coder, Sharing a workspace across runs and agents, ToolBridge, ToolOutputLimits, read_file()
 
 ### Community 182 - "Knowledge and Memory"
-Cohesion: 0.25
-Nodes (7): AnnounceCurrentTime, ConversationSearch, Knowledge and Memory, PydanticAIDocs, See also, Skills, WorkLog
+Cohesion: 0.13
+Nodes (14): AnnounceCurrentTime, Bounded injection and search, ConversationSearch, Knowledge and Memory, Memory, Namespaces (multi-user), Pixeltable catalog, PydanticAIDocs (+6 more)
 
 ### Community 183 - "Building with Pydantic AI Harness"
 Cohesion: 0.25
 Nodes (8): Building with Pydantic AI Harness, Common Gotchas, Imports, Install, Key Practices, Managed sub-agent lifetime, Task Routing Table, When to Use This Skill
 
-### Community 185 - "decide_approval"
+### Community 184 - "MemoryExtractor"
 Cohesion: 0.25
-Nodes (3): decide_approval(), ApprovalDecisionRequest, ApprovalDecisionResponse
+Nodes (3): MemoryExtractor, strip_untrusted_blocks(), test_memory_extractor_strips_untrusted_and_rejects_poisoned()
 
 ### Community 186 - "analysis_options.yaml"
 Cohesion: 0.33
 Nodes (5): analyzer, exclude, include, linter, rules
 
-### Community 188 - "Point"
-Cohesion: 0.50
-Nodes (3): Point, x, y
+### Community 188 - ".Create"
+Cohesion: 0.15
+Nodes (8): Scale(), Point, x, y, Size, height, width, Win32Window::Win32Window()
 
-### Community 189 - "Size"
-Cohesion: 0.50
-Nodes (3): Size, height, width
+### Community 189 - "create_memory"
+Cohesion: 0.29
+Nodes (3): create_memory(), MemoryCreateRequest, MemoryResponse
+
+### Community 200 - "Concept Mapping"
+Cohesion: 0.33
+Nodes (6): Concept Mapping, Core agent and tools, Guardrails and hooks, Orchestration, State, sessions, and approval, Streaming and observability
+
+### Community 201 - "Peers"
+Cohesion: 0.40
+Nodes (5): Implementing a custom `PeerNetwork` (e.g. Postgres), Key behaviors and gotchas, Peers, Pick the right `PeerNetwork`, Setup patterns
 
 ## Knowledge Gaps
-- **232 isolated node(s):** `SessionHistoryPage`, `event`, `data`, `messages`, `toolTraces` (+227 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1673 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **46 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **270 isolated node(s):** `OfflineModelPreset`, `name`, `filename`, `url`, `sha256` (+265 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1720 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **47 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `run()` connect `run` to `Concept Mapping`, `Settings`, `write_file`, `main.py`, `Semantic Gaps and Parity Spikes`, `test_api_stream.py`, `Capabilities and Hooks`, `Delegation and Planning`, `Agents Core`, `LangChain and Pydantic AI Concept Mapping`, `Sandbox workspaces`?**
-  _High betweenness centrality (0.112) - this node is a cross-community bridge._
+- **Why does `run()` connect `run` to `Settings`, `write_file`, `Coding Agents and Workspaces`, `main.py`, `Semantic Gaps and Parity Spikes`, `Concept Mapping`, `asyncio`, `Capabilities and Hooks`, `Delegation and Planning`, `LangChain and Pydantic AI Concept Mapping`, `Quick-Start Patterns`, `Sandbox workspaces`?**
+  _High betweenness centrality (0.162) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Database` (e.g. with `ApprovalManager` and `MCPClientManager`) actually correct?**
   _`Database` has 6 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `SessionHistoryPage`, `event`, `data` to the rest of the system?**
-  _232 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **What connects `OfflineModelPreset`, `name`, `filename` to the rest of the system?**
+  _270 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `MCPClientManager` be split into smaller, more focused modules?**
-  _Cohesion score 0.09102564102564102 - nodes in this community are weakly interconnected._
-- **Why does `Database` connect `Database` to `MCPClientManager`, `MemoryStore`, `rag/store.py`, `Settings`, `.request_approval`, `main.py`, `test_api_stream.py`, `json`, `runtime.py`, `test_jobs_api_auth_cron_crud_trigger_and_watcher_guard`, `rag/store.py`, `RAGStore`, `utc_now_iso`, `configure_logging`, `asyncio`?**
-  _High betweenness centrality (0.052) - this node is a cross-community bridge._
-- **Are the 10 inferred relationships involving `Settings` (e.g. with `MCPClientManager` and `ModelRouter`) actually correct?**
-  _`Settings` has 10 INFERRED edges - model-reasoned connections that need verification._
+  _Cohesion score 0.05576441102756892 - nodes in this community are weakly interconnected._
+- **Why does `ingest_rag()` connect `ingest_rag` to `speak_text`, `list_memories`, `main.py`?**
+  _High betweenness centrality (0.075) - this node is a cross-community bridge._
+- **Are the 9 inferred relationships involving `Settings` (e.g. with `MCPClientManager` and `ModelRouter`) actually correct?**
+  _`Settings` has 9 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Settings` be split into smaller, more focused modules?**
-  _Cohesion score 0.11822660098522167 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.0595959595959596 - nodes in this community are weakly interconnected._

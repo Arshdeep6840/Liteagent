@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -215,6 +215,34 @@ def utc_now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
+async def _migrate_v1_baseline(conn: aiosqlite.Connection) -> None:
+    """Apply idempotent v1.1 baseline schema (safe on user_version = 0 DBs)."""
+    for stmt in SCHEMA_STATEMENTS:
+        await conn.execute(stmt)
+    cols = {
+        r[1]
+        for r in await (await conn.execute("PRAGMA table_info(user_memories);")).fetchall()
+    }
+    if "pinned" not in cols:
+        await conn.execute(
+            "ALTER TABLE user_memories ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;"
+        )
+    if "last_used_at" not in cols:
+        await conn.execute("ALTER TABLE user_memories ADD COLUMN last_used_at TEXT;")
+    job_cols = {
+        r[1]
+        for r in await (await conn.execute("PRAGMA table_info(scheduled_jobs);")).fetchall()
+    }
+    if "last_status" not in job_cols:
+        await conn.execute("ALTER TABLE scheduled_jobs ADD COLUMN last_status TEXT;")
+
+
+MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
+MIGRATIONS: list[tuple[int, MigrationFn]] = [
+    (1, _migrate_v1_baseline),
+]
+
+
 class Database:
     """Async aiosqlite manager enforcing WAL mode, sqlite-vec, and per-connection pragmas."""
 
@@ -241,8 +269,40 @@ class Database:
                 await conn.enable_load_extension(False)
             yield conn
 
+    async def get_schema_version(self) -> int:
+        """Return current SQLite PRAGMA user_version."""
+        async with self.connect() as conn:
+            row = await (await conn.execute("PRAGMA user_version;")).fetchone()
+            return int(row[0]) if row else 0
+
+    async def run_migrations(
+        self,
+        migrations: Sequence[tuple[int, MigrationFn]] | None = None,
+    ) -> int:
+        """Run pending PRAGMA user_version migrations atomically inside BEGIN IMMEDIATE."""
+        registry = sorted(migrations or MIGRATIONS, key=lambda item: item[0])
+        async with self.connect() as conn:
+            row = await (await conn.execute("PRAGMA user_version;")).fetchone()
+            current = int(row[0]) if row else 0
+
+            for version, migrate_fn in registry:
+                if version <= current:
+                    continue
+                if conn.in_transaction:
+                    await conn.commit()
+                await conn.execute("BEGIN IMMEDIATE;")
+                try:
+                    await migrate_fn(conn)
+                    await conn.execute(f"PRAGMA user_version = {int(version)};")
+                    await conn.commit()
+                    current = version
+                except Exception:
+                    await conn.rollback()
+                    raise
+            return current
+
     async def initialize(self) -> str:
-        """Enable WAL mode at startup and create idempotent Phase 1 & 2 tables."""
+        """Enable WAL mode at startup, load sqlite-vec, and run pending migrations."""
         async with self.connect() as conn:
             await conn.execute("PRAGMA journal_mode = WAL;")
             cursor = await conn.execute("PRAGMA journal_mode;")
@@ -253,27 +313,11 @@ class Database:
             self.sqlite_vec_loaded = vec_row is not None
             self.sqlite_vec_version = str(vec_row[0]) if vec_row else None
 
-            for stmt in SCHEMA_STATEMENTS:
-                await conn.execute(stmt)
             await conn.execute(build_vector_table_sql(self.embedding_dim))
             await conn.execute(build_memory_vector_table_sql(self.embedding_dim))
-            cols = {
-                r[1]
-                for r in await (await conn.execute("PRAGMA table_info(user_memories);")).fetchall()
-            }
-            if "pinned" not in cols:
-                await conn.execute(
-                    "ALTER TABLE user_memories ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;"
-                )
-            if "last_used_at" not in cols:
-                await conn.execute("ALTER TABLE user_memories ADD COLUMN last_used_at TEXT;")
-            job_cols = {
-                r[1]
-                for r in await (await conn.execute("PRAGMA table_info(scheduled_jobs);")).fetchall()
-            }
-            if "last_status" not in job_cols:
-                await conn.execute("ALTER TABLE scheduled_jobs ADD COLUMN last_status TEXT;")
             await conn.commit()
+
+        await self.run_migrations()
         return journal_mode
 
     async def init_schema(self) -> str:

@@ -1,9 +1,13 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/secure_storage.dart';
 import '../automation/jobs_screen.dart';
 import '../memory/memory_screen.dart';
+import '../offline/model_manager.dart';
 
 class SettingsSheet extends StatefulWidget {
   final LiteAgentApiClient apiClient;
@@ -29,6 +33,11 @@ class _SettingsSheetState extends State<SettingsSheet> {
   late final TextEditingController _urlCtrl;
   late final TextEditingController _tokCtrl;
   late String _routePref;
+  final OfflineModelManager _modelManager = OfflineModelManager();
+  List<File> _localModels = [];
+  bool _downloading = false;
+  double _downloadProgress = 0.0;
+  String? _modelStatus;
   Map<String, dynamic>? _health;
   Map<String, dynamic>? _metrics;
   List<Map<String, dynamic>> _tools = [];
@@ -50,11 +59,17 @@ class _SettingsSheetState extends State<SettingsSheet> {
       try {
         m = await widget.apiClient.getMetrics();
       } catch (_) {}
+      List<File> models = const [];
+      try {
+        await _modelManager.loadActivePref();
+        models = await _modelManager.listModels();
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _health = h;
           _metrics = m;
           _tools = t;
+          _localModels = models;
         });
       }
     } catch (_) {
@@ -160,6 +175,114 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
           ],
           const SizedBox(height: 12),
+          const Divider(height: 28),
+          const Text('Offline GGUF Models', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _downloading
+                    ? null
+                    : () async {
+                        final res = await FilePicker.platform.pickFiles();
+                        if (res == null || res.files.single.path == null) return;
+                        try {
+                          await _modelManager.importLocalFile(File(res.files.single.path!));
+                          final models = await _modelManager.listModels();
+                          if (mounted) {
+                            setState(() {
+                              _localModels = models;
+                              _modelStatus = 'Imported ${res.files.single.name}';
+                            });
+                          }
+                        } catch (e) {
+                          if (mounted) setState(() => _modelStatus = '$e');
+                        }
+                      },
+                icon: const Icon(Icons.file_open_outlined),
+                label: const Text('Pick Local .gguf'),
+              ),
+              for (final preset in OfflineModelManager.presets)
+                OutlinedButton.icon(
+                  onPressed: _downloading
+                      ? null
+                      : () async {
+                          setState(() {
+                            _downloading = true;
+                            _downloadProgress = 0.0;
+                            _modelStatus = 'Downloading ${preset.filename}…';
+                          });
+                          try {
+                            await _modelManager.downloadModel(
+                              url: Uri.parse(preset.url),
+                              filename: preset.filename,
+                              expectedSha256: preset.sha256,
+                              onProgress: (rec, tot) {
+                                if (mounted && tot > 0) {
+                                  setState(() => _downloadProgress = rec / tot);
+                                }
+                              },
+                            );
+                            final models = await _modelManager.listModels();
+                            if (mounted) {
+                              setState(() {
+                                _localModels = models;
+                                _modelStatus = 'Downloaded ${preset.filename}';
+                              });
+                            }
+                          } catch (e) {
+                            if (mounted) setState(() => _modelStatus = '$e');
+                          } finally {
+                            if (mounted) setState(() => _downloading = false);
+                          }
+                        },
+                  icon: const Icon(Icons.download_outlined),
+                  label: Text(preset.name),
+                ),
+            ],
+          ),
+          if (_downloading) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: _downloadProgress > 0 ? _downloadProgress : null),
+            TextButton(
+              onPressed: _modelManager.cancelDownload,
+              child: const Text('Cancel Download'),
+            ),
+          ],
+          if (_modelStatus != null) ...[
+            const SizedBox(height: 6),
+            Text(_modelStatus!, style: const TextStyle(fontSize: 12)),
+          ],
+          for (final m in _localModels)
+            ListTile(
+              title: Text(m.uri.pathSegments.last),
+              subtitle: Text(
+                _modelManager.activeModelPath == m.path ? 'Active offline model' : 'Ready',
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    onPressed: () async {
+                      await _modelManager.activateModel(m.path);
+                      if (mounted) setState(() {});
+                    },
+                    child: const Text('Activate'),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      await _modelManager.deleteModel(m.path);
+                      final models = await _modelManager.listModels();
+                      if (mounted) setState(() => _localModels = models);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          const Divider(height: 28),
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(value: 'auto', label: Text('Auto')),
