@@ -22,6 +22,7 @@ from liteagent.api import (
     chat,
     events,
     health,
+    jobs,
     memory,
     metrics,
     rag,
@@ -155,6 +156,7 @@ app.include_router(tools.router)
 app.include_router(events.router)
 app.include_router(voice.router)
 app.include_router(memory.router)
+app.include_router(jobs.router)
 app.include_router(metrics.router)
 
 if CLIENT_DIR.is_dir():

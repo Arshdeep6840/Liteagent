@@ -1,14 +1,15 @@
-"""Image preprocessing: 10 MB cap, EXIF stripping, and 1280px max downscale."""
+"""Image preprocessing: strict PNG/JPEG/WEBP validation, 10 MB cap, EXIF strip, 1280px cap."""
 
 from __future__ import annotations
 
 import base64
 import io
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_DIM = 1280
+ALLOWED_FORMATS = frozenset({"PNG", "JPEG", "WEBP"})
 
 
 def preprocess_image(
@@ -17,13 +18,22 @@ def preprocess_image(
     max_dim: int = MAX_IMAGE_DIM,
     max_bytes: int = MAX_IMAGE_BYTES,
 ) -> tuple[bytes, str]:
-    """Validate size <= 10 MB, strip EXIF metadata, and downscale to <= 1280px."""
+    """Validate format & size <= 10 MB, strip EXIF metadata, and downscale to <= 1280px."""
     if not raw_bytes:
         raise ValueError("Image payload is empty.")
     if len(raw_bytes) > max_bytes:
         raise ValueError(f"Image exceeds {max_bytes // (1024 * 1024)} MB limit.")
 
-    with Image.open(io.BytesIO(raw_bytes)) as opened:
+    try:
+        opened = Image.open(io.BytesIO(raw_bytes))
+    except UnidentifiedImageError as exc:
+        raise ValueError("Unsupported or invalid image payload.") from exc
+
+    with opened:
+        fmt = (opened.format or "").upper()
+        if fmt not in ALLOWED_FORMATS:
+            raise ValueError(f"Unsupported image format '{fmt}'. Allowed: PNG, JPEG, WEBP.")
+
         oriented = ImageOps.exif_transpose(opened)
         rgb = oriented.convert("RGB")
 
@@ -31,9 +41,8 @@ def preprocess_image(
         if max(width, height) > max_dim:
             rgb.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
 
-        # Copy pixel data into a clean Image so zero EXIF/comment metadata remains
-        clean = Image.new("RGB", rgb.size)
-        clean.putdata(list(rgb.getdata()))
+        # Reconstruct pixel-only image via tobytes() (zero EXIF/info, zero Pillow 14 deprecation)
+        clean = Image.frombytes("RGB", rgb.size, rgb.tobytes())
 
         out = io.BytesIO()
         clean.save(out, format="JPEG", quality=88, optimize=True)

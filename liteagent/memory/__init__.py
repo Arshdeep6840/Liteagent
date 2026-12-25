@@ -1,6 +1,7 @@
 """Editable long-term user memory package."""
 
 from liteagent.memory.extractor import (
+    ExtractedMemories,
     ExtractedMemoryItem,
     MemoryCategory,
     MemoryExtractor,
@@ -10,6 +11,7 @@ from liteagent.memory.extractor import (
 from liteagent.memory.store import MemoryStore
 
 __all__ = [
+    "ExtractedMemories",
     "ExtractedMemoryItem",
     "MemoryCategory",
     "MemoryExtractor",

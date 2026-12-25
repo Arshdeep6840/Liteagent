@@ -13,6 +13,14 @@ from liteagent.memory.extractor import (
 from liteagent.rag.embedder import OllamaEmbedder
 
 
+def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **row,
+        "pinned": bool(row.get("pinned", 0)),
+        "is_active": bool(row.get("is_active", 1)),
+    }
+
+
 class MemoryStore:
     """Manages editable user memories with cosine deduplication at threshold 0.88."""
 
@@ -33,6 +41,7 @@ class MemoryStore:
         *,
         category: MemoryCategory,
         content: str,
+        pinned: bool = False,
         source_session_id: str | None = None,
         confidence: float = 1.0,
     ) -> dict[str, Any]:
@@ -54,12 +63,12 @@ class MemoryStore:
                 content=item.content,
                 embedding=vec,
                 confidence=max(float(existing["confidence"]), item.confidence),
+                pinned=pinned or bool(existing.get("pinned", 0)),
                 is_active=True,
             )
             assert updated is not None
             return {
-                **updated,
-                "is_active": bool(updated["is_active"]),
+                **_normalize_row(updated),
                 "deduplicated": True,
                 "similarity": existing["similarity"],
             }
@@ -68,12 +77,12 @@ class MemoryStore:
             category=item.category,
             content=item.content,
             embedding=vec,
+            pinned=pinned,
             source_session_id=source_session_id,
             confidence=item.confidence,
         )
         return {
-            **inserted,
-            "is_active": bool(inserted["is_active"]),
+            **_normalize_row(inserted),
             "deduplicated": False,
             "similarity": None,
         }
@@ -82,16 +91,34 @@ class MemoryStore:
         self,
         *,
         category: str | None = None,
+        pinned: bool | None = None,
+        query: str | None = None,
         active_only: bool = True,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
-        """List stored long-term memories."""
+        """List stored long-term memories with optional category, pinned, or semantic filters."""
+        if query:
+            q_vec = await self.embedder.embed_query(query)
+            if q_vec is None:
+                return []
+            rows = await self.db.search_memories(q_vec, top_k=limit)
+            filtered: list[dict[str, Any]] = []
+            for row in rows:
+                norm = _normalize_row(row)
+                if category is not None and norm["category"] != category:
+                    continue
+                if pinned is not None and norm["pinned"] != pinned:
+                    continue
+                filtered.append(norm)
+            return filtered
+
         rows = await self.db.list_memories(
             category=category,
+            pinned=pinned,
             active_only=active_only,
             limit=limit,
         )
-        return [{**r, "is_active": bool(r["is_active"])} for r in rows]
+        return [_normalize_row(r) for r in rows]
 
     async def update_memory(
         self,
@@ -99,6 +126,7 @@ class MemoryStore:
         *,
         category: MemoryCategory | None = None,
         content: str | None = None,
+        pinned: bool | None = None,
         is_active: bool | None = None,
     ) -> dict[str, Any] | None:
         """Edit an existing memory and re-embed if content changed."""
@@ -114,20 +142,39 @@ class MemoryStore:
             category=category,
             content=cleaned,
             embedding=emb,
+            pinned=pinned,
             is_active=is_active,
         )
         if updated is None:
             return None
-        return {**updated, "is_active": bool(updated["is_active"])}
+        return _normalize_row(updated)
 
     async def delete_memory(self, memory_id: int) -> bool:
         """Delete a memory and cascade-remove its sqlite-vec embedding."""
         return await self.db.delete_memory(memory_id)
 
+    async def recall_memories(self, query: str, limit: int = 5) -> list[dict[str, Any]]:
+        """Return pinned memories first plus top semantic matches, capped at limit (<=5)."""
+        cap = min(limit, self.max_inject)
+        pinned_rows = await self.db.list_memories(pinned=True, active_only=True, limit=cap)
+        recalled: list[dict[str, Any]] = [_normalize_row(r) for r in pinned_rows[:cap]]
+        seen_ids = {int(r["id"]) for r in recalled}
+
+        if len(recalled) < cap:
+            q_vec = await self.embedder.embed_query(query)
+            if q_vec is not None:
+                semantic = await self.db.search_memories(q_vec, top_k=cap)
+                for row in semantic:
+                    if int(row["id"]) in seen_ids:
+                        continue
+                    recalled.append(_normalize_row(row))
+                    seen_ids.add(int(row["id"]))
+                    if len(recalled) >= cap:
+                        break
+
+        await self.db.touch_memories_last_used([int(r["id"]) for r in recalled])
+        return recalled
+
     async def retrieve_for_turn(self, query: str) -> list[dict[str, Any]]:
         """Retrieve at most max_inject (5) active memories for prompt injection."""
-        q_vec = await self.embedder.embed_query(query)
-        if q_vec is None:
-            return []
-        rows = await self.db.search_memories(q_vec, top_k=self.max_inject)
-        return [{**r, "is_active": bool(r["is_active"])} for r in rows[: self.max_inject]]
+        return await self.recall_memories(query, limit=self.max_inject)

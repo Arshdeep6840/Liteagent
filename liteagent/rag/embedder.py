@@ -39,6 +39,12 @@ class OllamaEmbedder:
                 resp.raise_for_status()
                 payload = resp.json()
                 return [list(v) for v in payload.get("embeddings", [])]
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code < 500:
+                    raise
+                last_exc = exc
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.1 * (2**attempt))
             except (httpx.HTTPError, OSError) as exc:
                 last_exc = exc
                 if attempt < self.max_retries:

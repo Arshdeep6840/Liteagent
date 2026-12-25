@@ -133,14 +133,16 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     CREATE TABLE IF NOT EXISTS user_memories (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         category TEXT NOT NULL CHECK(
-            category IN ('preference', 'profile', 'project', 'constraint', 'fact')
+            category IN ('preference', 'profile', 'project', 'constraint', 'fact', 'workflow')
         ),
         content TEXT NOT NULL,
+        pinned INTEGER NOT NULL DEFAULT 0,
         source_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
         confidence REAL NOT NULL DEFAULT 1.0,
         is_active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        last_used_at TEXT
     );
     """,
     """
@@ -153,6 +155,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         max_tier_auto INTEGER NOT NULL DEFAULT 0 CHECK(max_tier_auto = 0),
         enabled INTEGER NOT NULL DEFAULT 1,
         last_run_at TEXT,
+        last_status TEXT,
         created_at TEXT NOT NULL
     );
     """,
@@ -254,6 +257,22 @@ class Database:
                 await conn.execute(stmt)
             await conn.execute(build_vector_table_sql(self.embedding_dim))
             await conn.execute(build_memory_vector_table_sql(self.embedding_dim))
+            cols = {
+                r[1]
+                for r in await (await conn.execute("PRAGMA table_info(user_memories);")).fetchall()
+            }
+            if "pinned" not in cols:
+                await conn.execute(
+                    "ALTER TABLE user_memories ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;"
+                )
+            if "last_used_at" not in cols:
+                await conn.execute("ALTER TABLE user_memories ADD COLUMN last_used_at TEXT;")
+            job_cols = {
+                r[1]
+                for r in await (await conn.execute("PRAGMA table_info(scheduled_jobs);")).fetchall()
+            }
+            if "last_status" not in job_cols:
+                await conn.execute("ALTER TABLE scheduled_jobs ADD COLUMN last_status TEXT;")
             await conn.commit()
         return journal_mode
 
@@ -857,6 +876,7 @@ class Database:
         self,
         *,
         category: str | None = None,
+        pinned: bool | None = None,
         active_only: bool = True,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
@@ -868,6 +888,9 @@ class Database:
         if category:
             clauses.append("category = ?")
             params.append(category)
+        if pinned is not None:
+            clauses.append("pinned = ?")
+            params.append(1 if pinned else 0)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(limit)
         async with self.connect() as conn:
@@ -875,7 +898,7 @@ class Database:
                 f"""
                 SELECT * FROM user_memories
                 {where_sql}
-                ORDER BY updated_at DESC, id DESC
+                ORDER BY pinned DESC, updated_at DESC, id DESC
                 LIMIT ?;
                 """,
                 tuple(params),
@@ -926,6 +949,7 @@ class Database:
         category: str,
         content: str,
         embedding: Sequence[float],
+        pinned: bool = False,
         source_session_id: str | None = None,
         confidence: float = 1.0,
     ) -> dict[str, Any]:
@@ -940,12 +964,21 @@ class Database:
             cur = await conn.execute(
                 """
                 INSERT INTO user_memories (
-                    category, content, source_session_id, confidence,
-                    is_active, created_at, updated_at
+                    category, content, pinned, source_session_id, confidence,
+                    is_active, created_at, updated_at, last_used_at
                 )
-                VALUES (?, ?, ?, ?, 1, ?, ?);
+                VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?);
                 """,
-                (category, content, source_session_id, confidence, now, now),
+                (
+                    category,
+                    content,
+                    1 if pinned else 0,
+                    source_session_id,
+                    confidence,
+                    now,
+                    now,
+                    now,
+                ),
             )
             memory_id = int(cur.lastrowid)
             await conn.execute(
@@ -957,11 +990,13 @@ class Database:
             "id": memory_id,
             "category": category,
             "content": content,
+            "pinned": bool(pinned),
             "source_session_id": source_session_id,
             "confidence": confidence,
             "is_active": True,
             "created_at": now,
             "updated_at": now,
+            "last_used_at": now,
         }
 
     async def update_memory(
@@ -972,6 +1007,7 @@ class Database:
         content: str | None = None,
         embedding: Sequence[float] | None = None,
         confidence: float | None = None,
+        pinned: bool | None = None,
         is_active: bool | None = None,
     ) -> dict[str, Any] | None:
         """Update an existing memory and refresh its vector if embedding is provided."""
@@ -981,6 +1017,9 @@ class Database:
         new_cat = category if category is not None else existing["category"]
         new_content = content if content is not None else existing["content"]
         new_conf = confidence if confidence is not None else float(existing["confidence"])
+        new_pinned = (
+            (1 if pinned else 0) if pinned is not None else int(existing.get("pinned", 0))
+        )
         new_active = (
             (1 if is_active else 0) if is_active is not None else int(existing["is_active"])
         )
@@ -989,10 +1028,11 @@ class Database:
             await conn.execute(
                 """
                 UPDATE user_memories
-                SET category = ?, content = ?, confidence = ?, is_active = ?, updated_at = ?
+                SET category = ?, content = ?, confidence = ?, pinned = ?,
+                    is_active = ?, updated_at = ?, last_used_at = ?
                 WHERE id = ?;
                 """,
-                (new_cat, new_content, new_conf, new_active, now, memory_id),
+                (new_cat, new_content, new_conf, new_pinned, new_active, now, now, memory_id),
             )
             if embedding is not None:
                 if len(embedding) != self.embedding_dim:
@@ -1055,6 +1095,20 @@ class Database:
                     break
             return results
 
+    async def touch_memories_last_used(self, memory_ids: Sequence[int]) -> None:
+        """Refresh last_used_at for recalled memories."""
+        ids = [int(mid) for mid in memory_ids]
+        if not ids:
+            return
+        now = utc_now_iso()
+        placeholders = ",".join("?" for _ in ids)
+        async with self.connect() as conn:
+            await conn.execute(
+                f"UPDATE user_memories SET last_used_at = ? WHERE id IN ({placeholders});",
+                (now, *ids),
+            )
+            await conn.commit()
+
     async def create_scheduled_job(
         self,
         *,
@@ -1087,8 +1141,17 @@ class Database:
             "max_tier_auto": max_tier_auto,
             "enabled": True,
             "last_run_at": None,
+            "last_status": None,
             "created_at": now,
         }
+
+    async def get_scheduled_job(self, job_id: str) -> dict[str, Any] | None:
+        """Fetch a single scheduled job by ID."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM scheduled_jobs WHERE id = ?;", (job_id,))
+            ).fetchone()
+            return dict(row) if row else None
 
     async def list_scheduled_jobs(self) -> list[dict[str, Any]]:
         """List persisted scheduled jobs."""
@@ -1096,13 +1159,44 @@ class Database:
             cursor = await conn.execute("SELECT * FROM scheduled_jobs ORDER BY created_at DESC;")
             return [dict(r) for r in await cursor.fetchall()]
 
-    async def mark_scheduled_job_run(self, job_id: str) -> None:
-        """Record execution timestamp for a scheduled job."""
+    async def update_scheduled_job(
+        self,
+        job_id: str,
+        *,
+        name: str | None = None,
+        cron_expr: str | None = None,
+        prompt: str | None = None,
+        enabled: bool | None = None,
+    ) -> dict[str, Any] | None:
+        """Update a scheduled job's fields."""
+        existing = await self.get_scheduled_job(job_id)
+        if existing is None:
+            return None
+        new_name = name if name is not None else existing["name"]
+        new_cron = cron_expr if cron_expr is not None else existing["cron_expr"]
+        new_prompt = prompt if prompt is not None else existing["prompt"]
+        new_enabled = (
+            (1 if enabled else 0) if enabled is not None else int(existing["enabled"])
+        )
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                UPDATE scheduled_jobs
+                SET name = ?, cron_expr = ?, prompt = ?, enabled = ?
+                WHERE id = ?;
+                """,
+                (new_name, new_cron, new_prompt, new_enabled, job_id),
+            )
+            await conn.commit()
+        return await self.get_scheduled_job(job_id)
+
+    async def mark_scheduled_job_run(self, job_id: str, status: str = "completed") -> None:
+        """Record execution timestamp and status for a scheduled job."""
         now = utc_now_iso()
         async with self.connect() as conn:
             await conn.execute(
-                "UPDATE scheduled_jobs SET last_run_at = ? WHERE id = ?;",
-                (now, job_id),
+                "UPDATE scheduled_jobs SET last_run_at = ?, last_status = ? WHERE id = ?;",
+                (now, status, job_id),
             )
             await conn.commit()
 
@@ -1151,36 +1245,60 @@ class Database:
             await conn.commit()
         return metric_id
 
-    async def get_metrics_summary(self) -> dict[str, Any]:
-        """Compute aggregate run metrics from run_metrics."""
+    async def get_metrics_summary(self, days: int = 7) -> dict[str, Any]:
+        """Compute 7-day aggregated run metrics, TTFT percentiles, and route split."""
+        cutoff = datetime.now(UTC).timestamp() - (days * 86400)
+        cutoff_iso = datetime.fromtimestamp(cutoff, tz=UTC).isoformat()
         async with self.connect() as conn:
-            row = await (
+            rows = await (
                 await conn.execute(
                     """
-                    SELECT
-                        COUNT(*) AS total_runs,
-                        AVG(ttft_ms) AS avg_ttft_ms,
-                        AVG(total_ms) AS avg_total_ms,
-                        AVG(step_count) AS avg_steps,
-                        AVG(first_attempt_valid) AS schema_valid_rate
-                    FROM run_metrics;
-                    """
+                    SELECT model, route_stage, ttft_ms, total_ms, step_count, first_attempt_valid
+                    FROM run_metrics
+                    WHERE created_at >= ?
+                    ORDER BY created_at ASC;
+                    """,
+                    (cutoff_iso,),
                 )
-            ).fetchone()
-        if row is None or int(row["total_runs"]) == 0:
+            ).fetchall()
+
+        total_runs = len(rows)
+        if total_runs == 0:
             return {
+                "window_days": days,
                 "total_runs": 0,
                 "avg_ttft_ms": None,
+                "median_ttft_ms": None,
+                "p95_ttft_ms": None,
                 "avg_total_ms": 0.0,
                 "avg_steps": 0.0,
                 "schema_valid_rate": 1.0,
+                "tool_retry_rate": 0.0,
+                "route_split": {},
             }
+
+        ttfts = sorted(float(r["ttft_ms"]) for r in rows if r["ttft_ms"] is not None)
+        totals = [float(r["total_ms"]) for r in rows]
+        steps = [float(r["step_count"]) for r in rows]
+        valid_rate = sum(int(r["first_attempt_valid"]) for r in rows) / total_runs
+        route_split: dict[str, int] = {}
+        for r in rows:
+            stage = str(r["route_stage"] or "default")
+            route_split[stage] = route_split.get(stage, 0) + 1
+
+        median_ttft = ttfts[len(ttfts) // 2] if ttfts else None
+        p95_idx = min(len(ttfts) - 1, int(0.95 * (len(ttfts) - 1))) if ttfts else 0
+        p95_ttft = ttfts[p95_idx] if ttfts else None
+
         return {
-            "total_runs": int(row["total_runs"]),
-            "avg_ttft_ms": round(float(row["avg_ttft_ms"]), 2)
-            if row["avg_ttft_ms"] is not None
-            else None,
-            "avg_total_ms": round(float(row["avg_total_ms"]), 2),
-            "avg_steps": round(float(row["avg_steps"]), 2),
-            "schema_valid_rate": round(float(row["schema_valid_rate"]), 4),
+            "window_days": days,
+            "total_runs": total_runs,
+            "avg_ttft_ms": round(sum(ttfts) / len(ttfts), 2) if ttfts else None,
+            "median_ttft_ms": round(median_ttft, 2) if median_ttft is not None else None,
+            "p95_ttft_ms": round(p95_ttft, 2) if p95_ttft is not None else None,
+            "avg_total_ms": round(sum(totals) / total_runs, 2),
+            "avg_steps": round(sum(steps) / total_runs, 2),
+            "schema_valid_rate": round(valid_rate, 4),
+            "tool_retry_rate": round(1.0 - valid_rate, 4),
+            "route_split": route_split,
         }

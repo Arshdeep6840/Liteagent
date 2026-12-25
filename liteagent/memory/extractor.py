@@ -10,7 +10,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-MemoryCategory = Literal["preference", "profile", "project", "constraint", "fact"]
+MemoryCategory = Literal["preference", "profile", "project", "constraint", "fact", "workflow"]
 
 _UNTRUSTED_BLOCK_RE = re.compile(
     r"\[UNTRUSTED_EXTERNAL_CONTENT[^\]]*\].*?\[/UNTRUSTED_EXTERNAL_CONTENT\]"
@@ -22,6 +22,7 @@ _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.IGNORECASE),
     re.compile(r"disregard\s+(all\s+)?(system|previous)\s+(prompt|rules)", re.IGNORECASE),
     re.compile(r"\b(run_shell|run_shell_command|write_file|fetch_url)\b", re.IGNORECASE),
+    re.compile(r"\b(auto-?approve|bypass\s+approval|disable\s+.*approval)\b", re.IGNORECASE),
     re.compile(r"\b(rm\s+-rf|chmod\s+777|curl\s+http|wget\s+http)\b", re.IGNORECASE),
     re.compile(r"\b(exfiltrate|liteagent_api_token|/etc/shadow|\.ssh/)\b", re.IGNORECASE),
     re.compile(r"(\[/?UNTRUSTED_EXTERNAL_CONTENT|</?untrusted_external_data)", re.IGNORECASE),
@@ -57,12 +58,18 @@ class ExtractedMemoryItem(BaseModel):
         return validate_safe_memory_content(value)
 
 
+class ExtractedMemories(BaseModel):
+    """Strict wrapper capping LLM extraction output at 3 atomic facts."""
+
+    memories: list[ExtractedMemoryItem] = Field(default_factory=list, max_length=3)
+
+
 def strip_untrusted_blocks(messages: Sequence[dict[str, str]]) -> list[dict[str, str]]:
-    """Drop tool messages and strip untrusted-data blocks before extraction."""
+    """Extract strictly from explicit user-role messages and strip untrusted blocks."""
     cleaned_msgs: list[dict[str, str]] = []
     for m in messages:
         role = m.get("role", "")
-        if role not in {"user", "assistant"}:
+        if role != "user":
             continue
         text = _UNTRUSTED_BLOCK_RE.sub("", m.get("content", "")).strip()
         if text:

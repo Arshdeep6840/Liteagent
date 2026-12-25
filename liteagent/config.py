@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     memory_max_inject: int = Field(default=5, ge=1, le=20)
     routing_enabled: bool = Field(default=False)
     router_timeout_seconds: float = Field(default=2.0, ge=0.1, le=10.0)
+    ntfy_url: str | None = Field(default=None)
     rag_chunk_size_chars: int = Field(default=2400, ge=200, le=12000)
     rag_chunk_overlap_ratio: float = Field(default=0.15, ge=0.0, le=0.5)
     rag_top_k: int = Field(default=5, ge=1, le=20)

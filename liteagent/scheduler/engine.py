@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ from liteagent.config import Settings
 from liteagent.db import Database
 from liteagent.rag.extractor import SUPPORTED_EXTENSIONS
 from liteagent.rag.store import RAGStore
+from liteagent.scheduler.notifications import NotificationService
+from liteagent.security import resolve_safe_path
 
 
 class ProactiveScheduler:
@@ -28,14 +31,23 @@ class ProactiveScheduler:
         runtime: AgentRuntime,
         rag_store: RAGStore,
         watch_dirs: list[Path] | None = None,
+        notifications: NotificationService | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
         self.runtime = runtime
         self.rag_store = rag_store
-        self.watch_dirs = [Path(d).resolve() for d in (watch_dirs or [])]
+        self.notifications = notifications or NotificationService(
+            event_bus=runtime.event_bus,
+            ntfy_url=settings.ntfy_url,
+        )
+        validated_dirs: list[Path] = []
+        for d in watch_dirs or []:
+            validated_dirs.append(resolve_safe_path(d, settings.workspace_root))
+        self.watch_dirs = validated_dirs
         self._scheduler = AsyncIOScheduler()
         self._watch_task: asyncio.Task[None] | None = None
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._stop_watch = asyncio.Event()
 
     async def start(self) -> None:
@@ -51,16 +63,27 @@ class ProactiveScheduler:
             self._watch_task = asyncio.create_task(self._watch_loop())
 
     async def close(self) -> None:
-        """Stop APScheduler and watchfiles background task cleanly."""
+        """Stop APScheduler, background job tasks, and watchfiles task cleanly."""
         self._stop_watch.set()
         if self._watch_task is not None and not self._watch_task.done():
             self._watch_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._watch_task
-            except asyncio.CancelledError:
-                pass
+        for task in list(self._bg_tasks):
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        self._bg_tasks.clear()
         if self._scheduler.running:
             self._scheduler.shutdown(wait=False)
+
+    def get_next_run_at(self, job_id: str) -> str | None:
+        """Return next scheduled fire time in ISO-8601 format if scheduled."""
+        ap_job = self._scheduler.get_job(job_id)
+        if ap_job is None or ap_job.next_run_time is None:
+            return None
+        return ap_job.next_run_time.isoformat()
 
     def _register_cron_job(self, job: dict[str, Any]) -> None:
         trigger = CronTrigger.from_crontab(str(job["cron_expr"]))
@@ -93,9 +116,72 @@ class ProactiveScheduler:
             self._register_cron_job(job)
         return job
 
-    async def run_job_by_id(self, job: dict[str, Any]) -> list[str]:
-        """Execute a scheduled job with unattended=True (Tier 1/2 pause & alert mobile)."""
+    async def update_job(
+        self,
+        job_id: str,
+        *,
+        name: str | None = None,
+        cron_expr: str | None = None,
+        prompt: str | None = None,
+        enabled: bool | None = None,
+    ) -> dict[str, Any] | None:
+        """Update a scheduled job and reschedule/unschedule live."""
+        if cron_expr is not None:
+            CronTrigger.from_crontab(cron_expr)
+        updated = await self.db.update_scheduled_job(
+            job_id,
+            name=name,
+            cron_expr=cron_expr,
+            prompt=prompt,
+            enabled=enabled,
+        )
+        if updated is None:
+            return None
+        if self._scheduler.running:
+            if updated.get("enabled"):
+                self._register_cron_job(updated)
+            elif self._scheduler.get_job(job_id) is not None:
+                self._scheduler.remove_job(job_id)
+        return updated
+
+    async def delete_job(self, job_id: str) -> bool:
+        """Unschedule and delete a job from SQLite."""
+        if self._scheduler.running and self._scheduler.get_job(job_id) is not None:
+            self._scheduler.remove_job(job_id)
+        return await self.db.delete_scheduled_job(job_id)
+
+    async def trigger_job_now(self, job_id: str) -> str | None:
+        """Run a scheduled job immediately in unattended=True mode and return task_run_id."""
+        job = await self.db.get_scheduled_job(job_id)
+        if job is None:
+            return None
+
         session_id = job.get("session_id")
+        if not session_id:
+            sess = await self.db.create_session(
+                title=f"Scheduled: {job['name']}",
+                active_model=self.settings.model,
+            )
+            session_id = str(sess["id"])
+
+        loop = asyncio.get_running_loop()
+        run_id_fut: asyncio.Future[str] = loop.create_future()
+        task = asyncio.create_task(
+            self.run_job_by_id(job, session_id_override=session_id, run_id_future=run_id_fut)
+        )
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+        return await asyncio.wait_for(run_id_fut, timeout=5.0)
+
+    async def run_job_by_id(
+        self,
+        job: dict[str, Any],
+        *,
+        session_id_override: str | None = None,
+        run_id_future: asyncio.Future[str] | None = None,
+    ) -> list[str]:
+        """Execute a scheduled job with unattended=True (Tier 1/2 pause & alert mobile)."""
+        session_id = session_id_override or job.get("session_id")
         if not session_id:
             sess = await self.db.create_session(
                 title=f"Scheduled: {job['name']}",
@@ -107,6 +193,8 @@ class ProactiveScheduler:
         history = await self.db.list_messages(session_id)
 
         emitted_events: list[str] = []
+        final_status = "completed"
+        text_chunks: list[str] = []
 
         async def _never_disconnected() -> bool:
             return False
@@ -124,8 +212,35 @@ class ProactiveScheduler:
         ):
             if ev.event:
                 emitted_events.append(ev.event)
+            if (
+                run_id_future is not None
+                and not run_id_future.done()
+                and ev.event == "status"
+                and isinstance(ev.data, dict)
+                and ev.data.get("task_run_id")
+            ):
+                run_id_future.set_result(str(ev.data["task_run_id"]))
+            if ev.event == "approval_required" and isinstance(ev.data, dict):
+                await self.notifications.notify_approval_required(
+                    session_id=session_id,
+                    job_name=str(job["name"]),
+                    tool_name=str(ev.data.get("tool_name", "")),
+                )
+            elif ev.event == "token" and isinstance(ev.data, dict):
+                text_chunks.append(str(ev.data.get("delta", "")))
+            elif ev.event == "done" and isinstance(ev.data, dict):
+                final_status = str(ev.data.get("status", "completed"))
 
-        await self.db.mark_scheduled_job_run(str(job["id"]))
+        if run_id_future is not None and not run_id_future.done():
+            run_id_future.set_result("")
+
+        await self.db.mark_scheduled_job_run(str(job["id"]), status=final_status)
+        await self.notifications.notify_job_digest(
+            session_id=session_id,
+            job_name=str(job["name"]),
+            status=final_status,
+            summary="".join(text_chunks),
+        )
         return emitted_events
 
     async def _watch_loop(self) -> None:
