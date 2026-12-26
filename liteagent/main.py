@@ -20,6 +20,7 @@ from liteagent.agent.runtime import AgentRuntime
 from liteagent.api import (
     approvals,
     chat,
+    control,
     events,
     health,
     jobs,
@@ -158,6 +159,7 @@ app.include_router(voice.router)
 app.include_router(memory.router)
 app.include_router(jobs.router)
 app.include_router(metrics.router)
+app.include_router(control.router)
 
 if CLIENT_DIR.is_dir():
     app.mount("/", StaticFiles(directory=CLIENT_DIR, html=True), name="client")

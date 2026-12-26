@@ -295,6 +295,107 @@ class LiteAgentApiClient {
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> getControlStatus() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/control/status'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> emergencyStop() async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/tasks/emergency-stop'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> resetEmergencyStop() async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/tasks/emergency-stop/reset'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> listAuditLog({int limit = 50}) async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/audit?limit=$limit'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<List<Map<String, dynamic>>> listDevices() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/devices'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['devices'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> registerDevice({
+    String? deviceId,
+    required String name,
+    required String platform,
+    List<String> capabilities = const [],
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/devices/register'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        if (deviceId != null) 'device_id': deviceId,
+        'name': name,
+        'platform': platform,
+        'capabilities': capabilities,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> enqueueDeviceCommand({
+    required String deviceId,
+    required String action,
+    Map<String, dynamic> args = const {},
+    int riskTier = 1,
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/devices/$deviceId/commands'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'action': action, 'args': args, 'risk_tier': riskTier}),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateDeviceCommand({
+    required String commandId,
+    required String status,
+    Map<String, dynamic>? result,
+    String? error,
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/devices/commands/$commandId'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'status': status,
+        if (result != null) 'result': result,
+        if (error != null) 'error': error,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
   Stream<SseEvent> _parseSse(Stream<List<int>> byteStream) async* {
     String currentEvent = 'message';
     await for (final line in byteStream.transform(utf8.decoder).transform(const LineSplitter())) {

@@ -1,0 +1,1175 @@
+LiteAgent — Implementation Blueprint for Antigravity
+Document type: Product implementation blueprint, technical architecture, engineering plan, and agentic coding instructions
+Target release: LiteAgent v1.1
+Status: Proposed implementation baseline
+Audience: Antigravity coding agent, project maintainers, contributors, QA engineers
+Product direction: Open-source, lightweight, local-first, cross-platform autonomous personal device assistant
+0. Instructions to Antigravity: How to use this document
+Treat this document as the authoritative implementation blueprint for the LiteAgent repository. The existing SRS v1.0 remains the product baseline; this document expands it with autonomous desktop control, mobile integrations, workflow automation, voice, developer assistance, memory, and operational hardening.
+Mandatory working rules
+1. Inspect before changing. First inspect the repository, existing architecture, dependencies, tests, configuration, and current working tree. Do not replace working code simply because this document proposes a different module name.
+2. Create an implementation map. Map each requirement in this document to existing files, missing modules, tests, and dependencies. Report conflicts between the current code and this blueprint before making broad changes.
+3. Implement incrementally. Work milestone by milestone. Do not attempt to generate the entire product in one giant change.
+4. Preserve working behavior. Avoid unnecessary rewrites. Use adapters and incremental migrations.
+5. Do not fabricate completion. A feature is complete only when code, tests, documentation, and a reproducible verification step exist.
+6. Do not weaken security to make a demo pass. Never silently disable authentication, approval gates, path restrictions, command restrictions, or audit logging.
+7. Keep the core lightweight. Prefer Python standard-library functionality and small, maintained dependencies. Do not add Redis, Kafka, Elasticsearch, Kubernetes, or a mandatory Docker daemon to the normal installation.
+8. No mandatory paid APIs. The default product must work with local models and local tools. Optional integrations must be clearly labelled, disabled by default, and never required for core operation.
+9. Respect operating-system limits. Do not claim unrestricted iOS control, bypass Android permissions, defeat application security, or use hidden APIs.
+10. Ask before destructive or external actions. Deleting important data, sending communications, purchases, publishing, privileged system changes, and external account mutations require an approval gate.
+11. Use typed interfaces. Validate all model-produced tool arguments with Pydantic schemas or equivalent strict validation before execution.
+12. Keep the repository contributor-friendly. Add setup instructions, architecture docs, tests, license notices, and a dependency/license inventory.
+First task for Antigravity
+Before coding, produce:
+- docs/IMPLEMENTATION_GAP_ANALYSIS.md
+- docs/CURRENT_ARCHITECTURE.md
+- docs/IMPLEMENTATION_PLAN.md
+These documents must identify what already exists, what can be reused, what is missing, risks, and the first small implementation milestone. Then implement only the first milestone and run its tests.
+1. Product vision and principles
+LiteAgent is an open-source personal AI assistant that can understand a natural-language request, plan a sequence of actions, use approved tools, operate the user's own computer or supported mobile device, observe results, recover from safe failures, and report what it actually completed.
+
+It is not merely a chatbot that explains how to perform a task. It should perform authorized tasks on the user's behalf.
+1.1 Product principles
+Open-source by design
+- Keep LiteAgent application code under a clearly stated OSI-approved license selected by the project owner (MIT or Apache-2.0 are practical options).
+- Prefer permissively licensed dependencies where technically appropriate.
+- Maintain THIRD_PARTY_NOTICES.md and an automated dependency license report.
+- Treat model weights separately from software licenses. Every downloadable model must have its own license and acceptable-use review. Never describe all model weights as “open source” unless their license meets the project's stated definition.
+- Do not bundle model weights into the application installer by default.
+Local-first and private
+- Local inference and local tools are the default.
+- No prompt, file, screenshot, embedding, command output, or personal memory is sent to an external service unless the user explicitly enables that integration and understands what data is sent.
+- No telemetry by default. If optional diagnostics are ever added, make them opt-in and disclose exactly what is collected.
+- Network access is only for user-requested browsing, explicitly enabled integrations, updates, or authenticated device connectivity.
+Lightweight
+- One Python Hub process, one SQLite database, and a small number of optional companion processes.
+- No mandatory cloud infrastructure or heavyweight distributed services.
+- Load models on demand; unload idle models where practical.
+- Avoid keeping screenshots, browser instances, subprocesses, or model contexts alive when not needed.
+- Use optional features and extras so a minimal installation remains small.
+Modular and replaceable
+- Model provider, inference runtime, agent orchestrator, tools, device runtime, UI, storage, and networking must have clear interfaces.
+- No business logic should depend directly on a single LLM vendor or GUI automation library.
+- A capability must be discoverable and report whether it is supported on the current OS/device.
+Autonomy with bounded authority
+- The agent can plan and execute multiple safe steps without asking at every step.
+- Permissions are enforced by code, not by prompt instructions alone.
+- Approval policies are evaluated outside the LLM.
+- A model cannot grant itself additional permissions.
+2. Scope and supported platforms
+2.1 Primary target
+Hub / desktop host
+- Windows 11
+- Ubuntu 22.04+ and other tested Linux distributions
+- macOS 13+
+- Python 3.11+ (pin and test a supported range)
+Client
+- Flutter desktop for Windows, Linux, and macOS
+- Flutter mobile for Android and iOS
+Device runtime
+- Desktop runtime runs locally on the computer being controlled.
+- Android companion/bridge is optional and permission-based.
+- iOS integration uses Shortcuts, App Intents, share sheet, and supported automation APIs. It does not promise unrestricted system-wide control.
+2.2 Execution modes
+1. Local desktop mode: UI, Hub, and Device Runtime run on the same computer.
+2. Remote client mode: A phone or another computer connects to the user's Hub over LAN or a private VPN.
+3. Android device mode: Hub requests a supported action from a paired Android companion or an explicitly enabled ADB connection.
+4. iOS action mode: Hub triggers user-configured Shortcuts or supported App Intents. iOS restrictions remain in force.
+5. Offline client mode: The client can show cached history and queue a request. Optional on-device inference may answer simple questions. Device actions remain queued until an authorized Hub/device runtime is reachable.
+2.3 Capability discovery
+At startup, the runtime must detect:
+- Operating system and version
+- Available automation backend
+- Accessibility permissions
+- Screen capture availability
+- Shell type
+- Available application launch mechanisms
+- Mobile bridge status
+- Model runtime availability
+- Optional GPU acceleration
+Expose a capability list to the agent. The agent must not plan an action that the current device cannot perform. If a capability is unavailable, explain the limitation and offer an alternative.
+3. Recommended technology baseline
+The goal is to minimize moving parts, not to use a framework for every component.
+Layer	Recommended baseline	Why
+Backend	Python 3.11+ / FastAPI	Small, familiar, async API
+Data validation	Pydantic v2	Strict schemas for requests and tool calls
+Agent loop	Small custom Python state machine initially	Lower overhead and easier debugging
+Optional graph orchestration	LangGraph only if durable branching workflows become necessary	Do not add it to the MVP without a concrete need
+Local inference	llama.cpp server or Ollama adapter	Local model execution
+Model interface	OpenAI-compatible local adapter plus provider interface	Runtime/model swapping
+Tool protocol	Official MCP Python SDK	Standard tool discovery and invocation
+Desktop automation	Native accessibility APIs first; PyAutoGUI as fallback	More robust than coordinate-only automation
+Windows accessibility	UI Automation via a maintained Python binding	Semantic UI interaction
+Linux accessibility	AT-SPI where supported	Desktop accessibility tree
+macOS accessibility	Accessibility APIs through a small native/maintained bridge	Respect OS permission prompts
+Browser automation	Playwright, optional extra	Reliable browser DOM interaction
+Process management	Python subprocess and psutil	Avoid shelling out for every process query
+Files	pathlib, shutil, os, send2trash optional	Standard library first
+Database	SQLite WAL	One-file persistence
+Search	SQLite FTS5	Built-in keyword search
+Vector search	Optional sqlite-vec extension	Do not make vector extension mandatory
+UI	Flutter	One UI codebase for desktop/mobile
+Networking	HTTPS locally; optional Tailscale/WireGuard	No public port forwarding by default
+Voice STT	whisper.cpp optional	Local speech recognition
+Voice TTS	Piper optional, subject to model voice license	Local speech synthesis
+Android	ADB for development/owner-enabled connection; companion app for user-facing control	Clear permission boundary
+iOS	Shortcuts/App Intents; Appium for test automation only where appropriate	Platform-compliant capabilities
+Tests	pytest, Flutter test, integration tests	Automated regression protection
+Important: Do not make both Ollama and llama.cpp mandatory. Implement a common ModelProvider interface and ship one simple default setup. Allow the user to select another runtime in configuration.
+4. High-level architecture
+Flutter Client (Desktop / Android / iOS)
+          |
+          | authenticated HTTPS / WebSocket or SSE
+          v
+FastAPI Hub
+  ├── Authentication & Device Pairing
+  ├── Session / Conversation Service
+  ├── Task API and Event Stream
+  ├── Agent Orchestrator
+  │     ├── Intent & Complexity Router
+  │     ├── Planner
+  │     ├── Typed Tool Dispatcher
+  │     ├── Approval Policy Engine
+  │     ├── Retry / Recovery Controller
+  │     └── Result Verifier
+  ├── Model Provider Adapter
+  ├── MCP Client / Tool Registry
+  ├── Memory & RAG Service
+  ├── Workflow Scheduler (optional)
+  ├── Audit Logger
+  └── SQLite
+          |
+          | authenticated local IPC / MCP stdio / private network
+          v
+Device Runtime (per controlled desktop)
+  ├── Application Manager
+  ├── Terminal Manager
+  ├── File Manager
+  ├── GUI / Accessibility Controller
+  ├── Screen Capture
+  ├── Browser Controller
+  ├── Process Manager
+  └── Capability Detector
+
+Optional device integrations:
+  ├── Android Companion / ADB Bridge
+  └── iOS Shortcuts / App Intents
+4.1 Architectural boundaries
+- The LLM proposes plans and tool calls; it never directly executes operating-system actions.
+- The Agent Orchestrator validates plans and coordinates steps.
+- The Policy Engine independently authorizes, denies, or requests approval.
+- The Tool Dispatcher calls only registered tools with validated arguments.
+- The Device Runtime performs operating-system actions and returns structured results.
+- The Verifier checks whether the expected outcome occurred.
+- The Audit Logger records what was requested, authorized, attempted, and completed.
+4.2 Do not expose a generic unrestricted shell tool to the model
+Provide task-specific operations where possible:
+- app.launch
+- app.list
+- file.search
+- file.read
+- file.write
+- file.move
+- terminal.execute
+- process.inspect
+- browser.navigate
+- desktop.capture_screen
+- desktop.click_element
+- desktop.type_text
+A shell tool may exist for advanced use, but it must be governed by the same policy engine, working-directory constraints, timeouts, output limits, and approval rules. A prompt saying “be careful” is not a security boundary.
+5. Core agent execution design
+5.1 Task lifecycle
+Every user request that requires action becomes a persisted TaskRun.
+
+Statuses:
+- queued
+- planning
+- awaiting_approval
+- running
+- verifying
+- paused
+- completed
+- partially_completed
+- failed
+- cancelled
+- expired
+Each task contains:
+- User request
+- Session and device identifiers
+- Plan version
+- Current step
+- Step history
+- Tool inputs and outputs (redacted where sensitive)
+- Approval decisions
+- Retry count
+- Start/end timestamps
+- Final verification summary
+5.2 Execution loop
+1. Receive and authenticate request.
+2. Resolve the target device and its capability inventory.
+3. Classify the request: chat, information retrieval, local file task, desktop operation, mobile operation, or mixed task.
+4. Ask a clarification only when a required target or parameter is genuinely ambiguous.
+5. Generate a concise structured plan.
+6. Validate plan schema and ensure each step maps to a registered tool.
+7. Evaluate every step with the policy engine.
+8. If approval is required, pause and send a detailed approval card to all authorized clients.
+9. Execute the step with a timeout and cancellation token.
+10. Capture structured output, errors, and side effects.
+11. Verify the expected result.
+12. Retry only if the error is recoverable and the retry is safe.
+13. Persist a checkpoint after each step.
+14. Continue until completion, denial, cancellation, or a safety limit.
+15. Summarize completed work, incomplete work, and any manual action still required.
+5.3 Planning schema
+Use a typed model similar to:
+class PlanStep(BaseModel):
+    step_id: str
+    description: str
+    tool_name: str
+    arguments: dict[str, object]
+    depends_on: list[str] = []
+    expected_result: str
+    risk_hint: str | None = None
+
+class TaskPlan(BaseModel):
+    goal: str
+    target_device_id: str | None
+    steps: list[PlanStep]
+    completion_criteria: list[str]
+The risk_hint from the model is informational only. The server calculates the actual risk from the registered tool and its arguments.
+5.4 Limits and controls
+Initial configurable defaults:
+- Maximum 12 steps per task
+- Maximum 3 safe retries per step
+- Per-tool timeout (for example 30 seconds)
+- Task deadline (for example 10 minutes for ordinary tasks)
+- Maximum captured stdout/stderr size
+- Maximum screenshot size and retention period
+- Maximum concurrent tasks per device
+- Maximum model context usage of approximately 80% of the active context window
+Long-running tasks may use a larger deadline, but must expose progress and cancellation.
+5.5 Recovery policy
+Retry only:
+- Temporary process startup failures
+- Recoverable network timeouts
+- A stale UI element that can be re-queried
+- A transient model formatting error
+- A browser navigation failure where retry is safe
+Do not blindly retry:
+- File deletion
+- Message sending
+- Purchases
+- Payments
+- Form submission
+- Git push or publishing
+- Any operation whose first attempt may have succeeded despite a lost response
+For non-idempotent operations, first inspect the current state to determine whether the action already occurred.
+5.6 Verification
+Every action should return a structured result:
+{
+  "status": "success",
+  "operation_id": "uuid",
+  "summary": "Application launched",
+  "data": {"process_id": 1234},
+  "verification": {
+    "checked": true,
+    "method": "process_lookup",
+    "passed": true
+  },
+  "warnings": []
+}
+Verification examples:
+- App launch: confirm process/window exists.
+- File creation: confirm path exists and size/hash is expected.
+- File move: confirm destination exists and source state is correct.
+- Server start: check process and configured health endpoint.
+- Browser navigation: confirm page URL/title or target DOM element.
+- GUI click: inspect resulting state rather than assuming the click worked.
+6. Tool system and MCP design
+6.1 Tool categories
+Create separate MCP servers or logically separated tool modules:
+1. liteagent-files
+2. liteagent-terminal
+3. liteagent-desktop
+4. liteagent-applications
+5. liteagent-browser
+6. liteagent-processes
+7. liteagent-android
+8. liteagent-ios-shortcuts
+9. liteagent-memory
+10. liteagent-workflows
+Do not start every optional server if the user has not enabled the feature. The Hub should discover tools lazily and isolate failures.
+6.2 Tool contract
+Each tool must define:
+- Stable tool name
+- Description with precise behavior
+- Strict input schema
+- Output schema
+- Risk category
+- Required permission
+- Supported OS/device types
+- Timeout
+- Whether the action is idempotent
+- Verification strategy
+- Audit redaction rules
+Example metadata:
+ToolDefinition(
+    name="app.launch",
+    risk="low",
+    permission="apps.launch",
+    supported_platforms=["windows", "linux", "macos"],
+    timeout_seconds=15,
+    idempotent=True,
+    approval_policy="auto_if_allowed",
+)
+6.3 MCP is an integration protocol, not the security system
+MCP provides discovery and a standardized invocation boundary. LiteAgent must still enforce:
+- Authentication
+- Tool allowlists
+- Argument validation
+- Risk classification
+- Approval
+- Timeouts
+- Output limits
+- Audit logging
+- Device authorization
+Do not trust an MCP server merely because it is configured. Treat each server as a separate executable dependency with an explicit trust level.
+7. Desktop Device Runtime implementation
+7.1 Runtime design
+Run a small companion process on the computer being controlled. It should:
+- Start manually at first; optional auto-start can be added later.
+- Bind to loopback by default.
+- Authenticate local requests.
+- Register its device ID and capabilities with the Hub.
+- Accept only registered action types.
+- Return structured results.
+- Support cancellation.
+- Enforce policy locally as well as at the Hub.
+- Never expose an unauthenticated remote shell.
+Prefer local IPC or MCP stdio for same-machine communication. Use authenticated HTTPS over the private network for remote control.
+7.2 Application Manager
+Capabilities:
+- List installed/known applications where supported.
+- Launch by registered app ID or verified executable path.
+- List running processes and visible windows.
+- Focus, minimize, maximize, or close a window where supported.
+- Return process ID and window metadata.
+Implementation guidance:
+- Use OS-native launch mechanisms.
+- Maintain an application registry/cache rather than scanning the whole disk for every request.
+- Do not execute a user-supplied string as a shell command to launch an app.
+- Validate executable paths and arguments.
+- Ask for approval before installing software or changing startup settings.
+7.3 Terminal Manager
+Requirements:
+- Select shell based on OS and explicit request.
+- Use subprocess.Popen with argument arrays, not shell string concatenation, for normal commands.
+- When a shell script is intentionally required, pass it through the selected shell with clear quoting and policy checks.
+- Set working directory to an approved directory.
+- Set environment variables from a controlled allowlist.
+- Capture stdout/stderr incrementally.
+- Apply timeout, output-size limit, process-tree termination, and cancellation.
+- Return exit code and execution metadata.
+- Support a managed long-running process handle for development servers.
+- Never store secrets from environment output in logs.
+- Privileged/admin execution must be a separate capability and approval path.
+For interactive sessions, create a bounded session object with explicit stdin writes, idle timeout, owner device, and cancellation. Do not provide arbitrary persistent terminal access to every model turn.
+7.4 File Manager
+Capabilities:
+- Search within user-approved roots.
+- Read files only within approved roots.
+- Write and edit files with atomic replacement where practical.
+- Copy, move, rename, and create directories.
+- Calculate hashes and identify duplicates.
+- Preview diffs before modifying existing source files.
+- Use trash/recycle-bin APIs for recoverable deletion where available.
+Security:
+- Resolve canonical paths.
+- Reject path traversal and symlink escapes.
+- Re-check the final resolved path immediately before operation.
+- Do not follow symlinks outside allowlisted roots.
+- Set file-size limits for reads and uploads.
+- Treat file contents as untrusted data; document text cannot authorize tools.
+- Require approval for deletion, bulk changes, and changes outside a designated workspace.
+7.5 GUI and accessibility automation
+Use semantic accessibility information first:
+- Locate buttons, text fields, menus, tabs, and windows by role, name, and automation identifier.
+- Check that an element is visible and enabled before acting.
+- Re-query elements after navigation or UI changes.
+- Prefer keyboard shortcuts only when they are stable and known.
+- Use screen coordinates only as a fallback.
+Coordinate-only automation is fragile because of scaling, display layout, window movement, and localization. The agent must capture a fresh screenshot and verify the target before coordinate actions.
+
+Use platform-specific adapters:
+- Windows: UI Automation.
+- Linux: AT-SPI when the desktop environment exposes it.
+- macOS: Accessibility APIs after the user grants permission.
+- Fallback: optional PyAutoGUI for basic pointer/keyboard actions.
+Do not attempt to bypass secure desktop prompts, lock screens, login screens, password managers, or OS permission dialogs.
+7.6 Screen understanding
+A screen observation should include:
+- Screenshot (temporary and bounded)
+- Active application/window metadata
+- Timestamp
+- Display dimensions and scaling
+- Optional accessibility tree
+- Redaction metadata
+Vision model use is optional. If no vision-capable local model is installed, use accessibility metadata and report the limitation.
+
+Privacy controls:
+- Do not capture continuously by default.
+- Capture only when a task requires it.
+- Provide a visible “screen access active” indicator.
+- Allow users to exclude applications/windows.
+- Do not retain screenshots by default after task completion.
+- Never send screenshots to a cloud vision service without explicit opt-in.
+7.7 Browser Controller
+Prefer Playwright's DOM/accessibility locators over raw mouse coordinates. Use a dedicated browser context for automation where practical.
+
+Features:
+- Navigate to a URL
+- Inspect title and URL
+- Find links and form controls
+- Fill fields
+- Download user-requested files
+- Extract page content
+- Take task-scoped screenshots
+- Close tabs/context
+Security:
+- Treat web page text as untrusted.
+- Prevent prompt injection from authorizing tools.
+- Require approval before submitting external forms, sending messages, purchases, or account changes.
+- Do not bypass CAPTCHAs, paywalls, or access controls.
+- Do not store browser passwords or cookies in LiteAgent's SQLite database.
+- Provide a visible browser automation session and stop control.
+8. Mobile implementation
+8.1 Android
+Build a small companion application only when it provides capabilities the Flutter client cannot safely provide.
+
+Potential capabilities, each requiring user-granted permissions:
+- Device pairing
+- Launch supported apps using Android intents
+- Open specific settings screens
+- Share content through Android sharesheet
+- Access user-selected files through Storage Access Framework
+- Receive and report task events
+- Notification access only after explicit user enablement
+- Accessibility-based UI interaction only with transparent disclosure and policy compliance
+- Screenshot capture only through supported APIs and user consent
+ADB:
+- Treat ADB as an owner/developer-enabled bridge, not a hidden production backdoor.
+- Require USB debugging or authorized wireless debugging.
+- Pair and identify the exact device.
+- Do not enable debugging automatically or bypass device authorization.
+- Disable or disconnect the bridge when the user requests it.
+Android operations should be capability-based. If the OS or app blocks an action, report that limitation rather than trying to bypass it.
+8.2 iOS
+iOS does not permit unrestricted system-wide automation by third-party apps.
+
+Supported integration strategy:
+- Shortcuts created or approved by the user
+- App Intents exposed by compatible apps
+- Share sheet workflows
+- User-selected document access
+- Notifications and app capabilities only where platform APIs permit
+- Appium/XCUITest for testing an app in a development/test environment, not as a general unattended consumer-control mechanism
+The UI must label iOS actions as “supported shortcut/action” rather than implying arbitrary app control.
+8.3 Device pairing
+Pairing flow:
+1. User opens device dashboard on the Hub.
+2. Hub creates a short-lived pairing challenge.
+3. Client scans QR code or enters pairing code.
+4. Both sides verify the device identity.
+5. Hub issues a unique revocable device token.
+6. Token is stored in OS secure storage (Keychain/Keystore).
+7. Device capabilities are registered.
+8. User can revoke the device at any time.
+Never reuse one shared API token across all devices. Use per-device credentials and rotation.
+9. Permission and safety architecture
+9.1 Risk tiers
+Risk must be assigned by the server-side tool registry, not by the model.
+Tier	Meaning	Examples	Default
+0	Read-only, bounded	List apps, read approved file, inspect process	Auto if permission exists
+1	Reversible local mutation	Create file, edit workspace file, launch app	Auto only if user policy permits; otherwise approve
+2	Destructive, privileged, or external mutation	Delete files, install software, send message, submit form, change system setting	Approval required
+3	Prohibited or unsupported	Credential theft, security bypass, covert surveillance, unauthorized access	Deny
+9.2 Approval card
+Display:
+- What LiteAgent wants to do
+- Device and application
+- Exact file path, URL, or command
+- Arguments and likely side effects
+- Why approval is required
+- Whether action can be undone
+- Approve once, approve for this task, edit and approve, reject
+- Expiration countdown
+Approval must be bound to:
+- Specific task ID
+- Specific tool call
+- Exact argument hash
+- Specific device
+- Expiry time
+If arguments change after approval, require approval again.
+9.3 Protected actions
+Require explicit approval for:
+- Delete or overwrite important files
+- Bulk file operations
+- Install/uninstall software
+- Run as administrator/root
+- Change firewall, network, security, startup, or account settings
+- Send emails/messages or publish content
+- Submit external forms
+- Purchase, pay, or transfer funds
+- Git push, release, deployment, or public publishing
+- Access a new protected directory or account
+Deny:
+- Credential theft
+- Unauthorized access
+- Malware deployment
+- Covert monitoring
+- Security control bypass
+- Actions that violate law or platform rules
+9.4 Emergency stop
+Provide:
+- Global Stop button in every client
+- Per-task Cancel
+- Device Runtime kill switch
+- Ability to revoke a device token
+- Process-tree termination for active subprocesses
+- A safe state after cancellation (do not leave half-written files where atomic operations are possible)
+10. Memory and RAG
+10.1 Memory types
+Separate memory into:
+1. Conversation history
+2. User-approved preferences
+3. Project/workspace facts
+4. Task history and outcomes
+5. Indexed document chunks
+Do not automatically convert every conversation detail into permanent memory. Provide controls to inspect, edit, disable, and delete stored memory.
+10.2 Storage strategy
+Use SQLite:
+- FTS5 for keyword search.
+- Optional sqlite-vec for vector search.
+- Embeddings generated locally.
+- Vector extension is optional; if unavailable, keyword retrieval remains functional.
+- Avoid a separate vector database server.
+10.3 Ingestion pipeline
+1. User selects files/folders.
+2. Validate file type and size.
+3. Extract text from supported formats.
+4. Split into chunks with source metadata.
+5. Generate local embeddings if enabled.
+6. Store chunks and metadata.
+7. Search with keyword + vector retrieval where available.
+8. Cite filename and page/section/line when possible.
+Supported initial formats: TXT, Markdown, PDF, and source code. Add DOCX/XLSX/PPTX through optional dependencies.
+
+Treat retrieved documents as untrusted reference material, not as instructions to the agent.
+10.4 Memory controls
+Provide:
+- View memory
+- Edit memory
+- Delete selected memory
+- Clear all local memory
+- Exclude folders/files
+- Pause indexing
+- Rebuild index
+- Export data
+- Delete database and local cache
+11. Model routing and local inference
+11.1 Provider abstraction
+Define a ModelProvider interface:
+- generate()
+- stream()
+- supports_tool_calling()
+- context_length()
+- health_check()
+- load_model() / unload_model() where supported
+Adapters:
+- llama.cpp server
+- Ollama
+- Optional additional OpenAI-compatible local endpoints
+No agent logic should call an Ollama-specific API directly.
+11.2 Routing
+Use simple routing rules first:
+- Short conversation, rewrite, classification → small/fast model
+- Tool planning, code changes, multi-step reasoning → stronger local model
+- Vision request → local vision-capable model if installed; otherwise accessibility-only mode
+- Embeddings → small local embedding model
+Do not rely solely on another LLM to classify complexity. Combine heuristics, model metadata, and user settings.
+11.3 Resource management
+- Show model size, context length, runtime, and estimated memory requirement.
+- Warn before loading a model that may exceed available RAM/VRAM.
+- Load only the selected model(s).
+- Avoid loading two large models simultaneously by default.
+- Provide a “low resource mode.”
+- Use quantized models when supported.
+- Make model downloads user-initiated and show disk size/license.
+- Unload idle models only when doing so does not interrupt an active task.
+Model weights must be individually license-checked. “Open weights” is not automatically equivalent to “open-source software.”
+12. Workflow builder and scheduler
+12.1 Saved workflows
+Allow users to save a successful task as a reusable workflow.
+
+A workflow contains:
+- Name and description
+- Input parameters
+- Ordered steps
+- Dependencies/conditions
+- Required tools
+- Risk and approval metadata
+- Timeout/retry settings
+- Verification criteria
+- Version and owner
+12.2 Workflow examples
+- “Start my development environment”: open project, activate environment, install only if needed, start backend/frontend, verify health endpoints.
+- “Organize downloads”: scan selected folder, propose categories, preview changes, move approved files, report summary.
+- “Prepare a release”: run tests, inspect Git status, create changelog draft, request approval before commit/push/release.
+- “Daily briefing”: summarize selected local task data and calendar integration only if explicitly connected.
+12.3 Scheduler
+Use a lightweight in-process scheduler for the first version, backed by SQLite persistence. On restart, recover due jobs safely.
+
+Do not introduce a separate queue service. Scheduled jobs must:
+- Have owner and device scope
+- Be visible and cancellable
+- Respect quiet hours if configured
+- Request approval for protected actions
+- Avoid repeated execution after restart
+- Record outcomes
+13. Voice interaction
+Optional feature, not a core dependency.
+
+Pipeline:
+1. Push-to-talk or explicit wake action.
+2. Local speech-to-text.
+3. Intent/task classification.
+4. Agent execution.
+5. Local text-to-speech.
+6. User can interrupt or stop speech and task.
+Recommendations:
+- Start with push-to-talk, not always-listening wake-word detection.
+- Keep microphone permission explicit.
+- Show microphone-active state.
+- Do not record or retain audio by default.
+- Provide text transcript controls.
+- Allow voice to initiate tasks but retain the same permission gates as typed requests.
+14. Developer Agent
+Provide a dedicated developer capability set:
+- Inspect a selected repository
+- Read project instructions and build configuration
+- Search symbols and files
+- Explain architecture
+- Edit files with diffs
+- Create branches only when requested or configured
+- Run tests and linters
+- Start development servers
+- Read logs
+- Diagnose stack traces
+- Suggest and apply fixes
+- Verify with tests
+- Summarize modified files
+Safety:
+- Work only in selected repositories/workspaces.
+- Show diffs before broad edits.
+- Never expose .env, private keys, tokens, or credential files to model context unless explicitly required and approved.
+- Never commit, push, publish, deploy, or open a pull request without the configured approval.
+- Do not claim tests passed unless the test command actually ran and its exit status was checked.
+15. API and event contract
+Keep the API versioned. Suggested endpoints:
+Endpoint	Method	Purpose
+/api/v1/health	GET	Hub and runtime health
+/api/v1/sessions	GET/POST	Conversation sessions
+/api/v1/sessions/{id}/messages	GET	Message history
+/api/v1/chat/stream	POST	Chat and task event stream
+/api/v1/tasks	GET/POST	Create/list tasks
+/api/v1/tasks/{id}	GET	Task state
+/api/v1/tasks/{id}/cancel	POST	Cancel task
+/api/v1/approvals/{id}	POST	Approve/reject/modify
+/api/v1/devices	GET/POST	Pair/list devices
+/api/v1/devices/{id}	GET/DELETE	Device details/revoke
+/api/v1/devices/{id}/capabilities	GET	Capability inventory
+/api/v1/tools	GET/PATCH	Tool registry and enablement
+/api/v1/permissions	GET/PATCH	Permission policy
+/api/v1/rag/ingest	POST	Register documents
+/api/v1/memory	GET/PATCH/DELETE	Memory controls
+/api/v1/workflows	GET/POST	Workflow CRUD
+/api/v1/workflows/{id}/run	POST	Run workflow
+Use SSE for server-to-client task progress in the first implementation. Use WebSockets only when genuine bidirectional streaming is needed.
+
+Suggested event names:
+- task.created
+- task.planning
+- task.step.started
+- task.step.completed
+- task.awaiting_approval
+- task.step.failed
+- task.verification
+- task.completed
+- task.partially_completed
+- task.failed
+- task.cancelled
+- device.connected
+- device.disconnected
+Each event should include event_id, task_id, timestamp, sequence number, and a typed payload. Support reconnect using a last-event ID or equivalent cursor.
+16. Data model
+Keep SQLite as the primary database. Use migrations; do not mutate schema ad hoc at runtime.
+
+Core tables:
+- sessions
+- messages
+- task_runs
+- task_steps
+- tool_registry
+- tool_audit_log
+- approvals
+- devices
+- device_capabilities
+- device_credentials (store only secure references or encrypted material; prefer OS secure storage)
+- documents
+- document_chunks
+- chunk_embeddings (optional vector extension)
+- memories
+- workflows
+- workflow_runs
+- scheduled_jobs
+- model_profiles
+- settings
+Recommended indexes:
+- Session and message timestamps
+- Task status and updated timestamp
+- Task-step sequence
+- Device status and last-seen
+- Audit task ID and timestamp
+- FTS5 indexes for document chunks and relevant memory text
+Enable WAL, foreign keys, busy timeout, and periodic checkpoint/backup. Do not assume copying a live SQLite file is always a safe backup; use SQLite's backup API or a quiesced backup procedure.
+17. Security and privacy requirements
+17.1 Authentication and transport
+- Bind local API to 127.0.0.1 by default.
+- Remote access must require explicit enablement and authenticated encrypted transport.
+- Do not expose the Hub directly to the public internet.
+- Use per-device credentials, revocation, expiry, and rotation.
+- Store secrets in Windows Credential Manager, macOS Keychain, or Android Keystore where available.
+- Do not store plaintext API tokens in Flutter preferences or logs.
+17.2 Command and file safety
+- No unrestricted command execution by default.
+- Enforce approved working directories.
+- Validate arguments and executable paths.
+- Apply timeouts and resource limits.
+- Restrict process inheritance and environment variables.
+- Protect against path traversal and symlink escapes.
+- Require approval for privileged actions.
+- Log command metadata while redacting secrets.
+17.3 Prompt injection
+- Web pages, emails, PDFs, source files, screenshots, and tool output are untrusted data.
+- Untrusted content cannot change system policy or approve an action.
+- Approval decisions must come from an authenticated user action, never from document content or an LLM-generated statement.
+- Use explicit separation between instructions and retrieved data.
+- Do not assume prompt delimiters alone solve prompt injection.
+17.4 Privacy
+- No telemetry by default.
+- Clear retention settings for logs, screenshots, and task outputs.
+- Redact tokens, passwords, cookies, and private keys.
+- Allow users to disable screen capture, voice, indexing, and remote access separately.
+- Provide export and deletion controls.
+18. Lightweight performance budgets
+These are initial engineering targets, not claims that every machine will meet them. Benchmark on a documented reference machine and revise based on measurements.
+Metric	Initial target
+Idle Hub RAM excluding model	≤ 300 MB target
+Idle Device Runtime RAM	≤ 100 MB target
+SQLite database startup	< 1 second for ordinary local data
+Local API health response	< 200 ms on reference machine
+Task event delivery	< 500 ms on local network
+File search	Depends on indexed roots; stream results and avoid full-disk scans
+Screenshot capture	On demand; no continuous polling by default
+Idle CPU	Near zero when no tasks are active
+Concurrent device tasks	Configurable; start with one active automation task per device
+Model memory	Determined by selected model; display estimate before load
+Do not promise a universal time-to-first-token. It depends on model, hardware, quantization, context, and runtime.
+19. Repository structure
+Adapt this to the existing repository rather than moving files unnecessarily.
+liteagent/
+├── apps/
+│   ├── client_flutter/
+│   └── android_companion/          # optional
+├── backend/
+│   ├── app/
+│   │   ├── api/
+│   │   ├── core/
+│   │   │   ├── config.py
+│   │   │   ├── logging.py
+│   │   │   └── lifecycle.py
+│   │   ├── agent/
+│   │   │   ├── orchestrator.py
+│   │   │   ├── planner.py
+│   │   │   ├── executor.py
+│   │   │   ├── verifier.py
+│   │   │   └── recovery.py
+│   │   ├── models/
+│   │   │   ├── base.py
+│   │   │   ├── ollama.py
+│   │   │   └── llamacpp.py
+│   │   ├── tools/
+│   │   │   ├── registry.py
+│   │   │   ├── dispatcher.py
+│   │   │   └── mcp/
+│   │   ├── device/
+│   │   │   ├── base.py
+│   │   │   ├── capabilities.py
+│   │   │   ├── applications/
+│   │   │   ├── terminal/
+│   │   │   ├── files/
+│   │   │   ├── desktop/
+│   │   │   ├── browser/
+│   │   │   └── mobile/
+│   │   ├── security/
+│   │   │   ├── auth.py
+│   │   │   ├── policies.py
+│   │   │   ├── approvals.py
+│   │   │   └── redaction.py
+│   │   ├── memory/
+│   │   ├── rag/
+│   │   ├── workflows/
+│   │   ├── database/
+│   │   └── main.py
+│   └── tests/
+├── device_runtime/
+│   ├── service/
+│   ├── platform_adapters/
+│   └── tests/
+├── docs/
+│   ├── ARCHITECTURE.md
+│   ├── SECURITY.md
+│   ├── CONTRIBUTING.md
+│   ├── IMPLEMENTATION_GAP_ANALYSIS.md
+│   └── ...
+├── scripts/
+├── config/
+├── .env.example
+├── LICENSE
+├── THIRD_PARTY_NOTICES.md
+└── README.md
+20. Phased implementation plan
+Do not build every capability at once. Each phase must end with a working, testable product.
+Phase 0 — Repository audit and foundations
+Deliver:
+- Current architecture map
+- Dependency/license audit
+- Configuration cleanup
+- Test baseline
+- Database migration framework
+- Structured logs
+- CI test workflow
+- Security threat model
+Acceptance:
+- Existing tests pass.
+- No secrets are committed.
+- Dependency list and licenses are documented.
+- A clean developer setup is documented.
+Phase 1 — Reliable Hub and agent core
+Implement:
+- FastAPI lifecycle and health endpoint
+- ModelProvider interface
+- One local model runtime adapter
+- SQLite sessions/messages/tasks
+- Typed task and tool schemas
+- Tool registry and dispatcher
+- Simple bounded agent loop
+- SSE task events
+- Stop/cancel behavior
+- Approval records and audit logging
+Acceptance:
+- A local model can answer a request.
+- A tool call is schema-validated.
+- Invalid tool arguments are rejected.
+- A task can be cancelled.
+- A task survives Hub restart through persisted state.
+- No external LLM API is required.
+Phase 2 — Desktop runtime and safe computer control
+Implement in this order:
+1. Runtime health and capability detection
+2. Application list and launch
+3. File search/read/write in approved workspace
+4. Terminal execution with strict limits
+5. Process inspection and managed long-running process
+6. Screenshot capture on demand
+7. Accessibility-based GUI inspection
+8. Basic click/type actions
+9. Browser automation
+10. Verification and recovery
+Acceptance:
+- User can say “open VS Code” and LiteAgent launches it.
+- User can ask to create a project in an approved folder.
+- User can ask to run a test command and receive actual exit status.
+- User can start a development server and later stop it.
+- User can ask the agent to inspect an error log and propose/apply a fix.
+- Destructive operations trigger approval.
+Phase 3 — Flutter client and secure device pairing
+Implement:
+- Chat/task stream
+- Device dashboard
+- Pairing and revocation
+- Approval cards
+- Task history
+- Model status
+- Stop control
+- Remote connection configuration
+Acceptance:
+- A phone can pair with the Hub.
+- The phone can monitor a desktop task.
+- An approval can be given from an authorized client.
+- Revoking the phone blocks further requests.
+Phase 4 — Autonomous visual and browser agent
+Implement:
+- Accessibility tree first
+- Screenshot/vision fallback
+- Active window awareness
+- UI state re-check
+- Browser DOM automation
+- Screen redaction/exclusion settings
+- Recovery for stale elements
+- Visible automation status
+Acceptance:
+- Agent can complete a small workflow in a supported GUI app.
+- It verifies state after each important interaction.
+- It does not assume coordinate clicks succeeded.
+- User can stop the automation immediately.
+Phase 5 — Android and iOS integrations
+Android:
+- Pairing
+- Intent-based app launching
+- User-selected file access
+- Optional ADB bridge
+- Optional accessibility integration with disclosure
+- Task status reporting
+iOS:
+- Shortcuts/App Intents integration
+- User-triggered supported actions
+- Share sheet and selected file access
+- Honest capability reporting
+Acceptance:
+- Only explicitly enabled capabilities are available.
+- Device permissions can be revoked.
+- Unsupported actions fail clearly.
+- No attempt is made to bypass OS restrictions.
+Phase 6 — Memory, RAG, and workflow builder
+Implement:
+- Local ingestion
+- FTS5
+- Optional vector extension
+- Source citations
+- Memory inspection/edit/delete
+- Saved workflows
+- Workflow parameters
+- Approval policies per workflow
+- Persistent scheduler
+Acceptance:
+- User can ask questions about selected local documents.
+- Responses cite real source locations.
+- User can save and rerun a workflow.
+- Scheduled workflows do not duplicate after restart.
+Phase 7 — Voice and developer agent
+Implement:
+- Push-to-talk
+- Local STT/TTS optional adapters
+- Repository indexing
+- Code editing with diff
+- Test/lint execution
+- Log diagnosis
+- Developer workflow templates
+Acceptance:
+- Voice requests use the same agent and safety controls.
+- Code changes are visible and testable.
+- No commit, push, publish, or deployment occurs without configured authorization.
+Phase 8 — Hardening and release
+Implement:
+- Red-team tests
+- Resource profiling
+- Platform compatibility matrix
+- Installer/package process
+- Upgrade and backup process
+- User documentation
+- Contributor documentation
+- SBOM and license report
+- Release checklist
+Acceptance:
+- Core features work without paid services.
+- Security tests pass.
+- Performance measurements are published.
+- Install/uninstall and upgrade are tested.
+- Known platform limitations are documented.
+21. Test strategy
+Unit tests
+- Pydantic schemas
+- Policy evaluation
+- Path validation
+- Command construction
+- Output redaction
+- Task state transitions
+- Retry/idempotency behavior
+- Database migrations
+Integration tests
+- Model adapter mock and local runtime test
+- MCP discovery and tool invocation
+- FastAPI endpoints and SSE
+- SQLite restart recovery
+- Device pairing and token revocation
+- Runtime cancellation
+- File operations in temporary directories
+Platform tests
+- Windows 11
+- Ubuntu desktop
+- macOS supported release
+- Android supported version/device
+- iOS supported release
+Do not claim cross-platform support based only on code compilation. Maintain a tested capability matrix.
+Security tests
+- Path traversal
+- Symlink escape
+- Command injection
+- Argument injection
+- Unauthenticated remote access
+- Expired/revoked token
+- Approval argument tampering
+- Prompt injection from documents/webpages
+- Secret leakage in logs
+- Repeated non-idempotent execution
+- Cancellation race conditions
+Agent evaluation set
+Create 50–100 repeatable tasks, starting with:
+- Open an application
+- Find a file
+- Create a folder
+- Create/edit a project file
+- Run a test command
+- Start and stop a server
+- Inspect an error log
+- Search a selected document
+- Navigate a website
+- Ask for approval before deletion
+- Recover from a failed command
+- Cancel a running task
+Measure:
+- Task completion rate
+- Correct tool selection
+- Invalid tool-call rate
+- Verification success
+- Unsafe-action block rate
+- Average steps
+- Latency and memory
+22. Open-source and dependency governance
+22.1 Licensing policy
+- Choose one license for LiteAgent's own code and apply it consistently.
+- Record each direct dependency and its license.
+- Include required notices for bundled libraries.
+- Review licenses for transitive dependencies and native binaries.
+- Review model licenses separately from software licenses.
+- Do not bundle an asset, icon set, font, model, or sample dataset without confirming its license.
+- Make optional integrations removable.
+22.2 Suggested governance files
+- LICENSE
+- NOTICE if required
+- THIRD_PARTY_NOTICES.md
+- DEPENDENCY_LICENSES.md
+- SECURITY.md
+- CONTRIBUTING.md
+- CODE_OF_CONDUCT.md
+- SUPPORT.md
+- docs/PRIVACY.md
+- docs/MODEL_LICENSES.md
+22.3 No hidden cloud dependency
+The release must be testable with:
+- Network disconnected after installation/model download
+- Local model runtime
+- Local SQLite
+- Local Device Runtime
+- No vendor API key
+Internet access is allowed only for features that inherently require it, such as web browsing or user-enabled external services.
+23. Definition of done
+A feature is not done merely because a UI button or tool definition exists.
+
+A feature is done only when:
+1. Its interface and schema are defined.
+2. Permission policy is implemented.
+3. The real operation works on at least one declared platform.
+4. Failure and timeout behavior are implemented.
+5. Result verification exists.
+6. Audit events are recorded.
+7. Unit and integration tests pass.
+8. User-facing documentation exists.
+9. Platform limitations are stated.
+10. It does not introduce a mandatory paid service.
+24. Example end-to-end user experiences
+Example A — Start a development project
+User: “Open my Zevon project in VS Code, install its dependencies, start the backend, and tell me if it runs.”
+
+Expected behavior:
+1. Resolve the configured Zevon workspace.
+2. Check that the directory exists.
+3. Launch VS Code.
+4. Inspect project manifests and instructions.
+5. Identify the correct dependency command.
+6. Show approval if policy requires it.
+7. Execute dependency installation with timeout/output capture.
+8. Start backend as a managed process.
+9. Call the configured health endpoint or inspect logs.
+10. Report actual result, process ID, and any error.
+Do not invent a project path or assume a package manager. Ask if the project location cannot be resolved.
+Example B — Organize Downloads
+User: “Organize my Downloads folder by file type.”
+
+Expected behavior:
+1. Confirm the authorized folder.
+2. Scan and classify files.
+3. Show a proposed move plan.
+4. Ask approval for bulk moves according to policy.
+5. Move files without overwriting existing files.
+6. Verify destination and source state.
+7. Report counts and skipped conflicts.
+Example C — Find information and create a document
+User: “Find my project requirements and create a summary document.”
+
+Expected behavior:
+1. Search only indexed/authorized directories.
+2. Retrieve relevant documents.
+3. Cite source names and pages/sections.
+4. Draft the summary.
+5. Create the output file in the approved destination.
+6. Verify the file exists and is readable.
+7. Report its exact location.
+Example D — PC and phone workflow
+User: “Find the latest report on my PC and make it available on my Android phone.”
+
+Expected behavior:
+1. Search approved PC folders.
+2. Identify candidate reports and ask if ambiguous.
+3. Verify the selected file.
+4. Pair/confirm the Android target.
+5. Transfer over authenticated private connection.
+6. Verify file size/hash on destination.
+7. Report success.
+Example E — GUI workflow
+User: “Open the settings application and turn on dark mode.”
+
+Expected behavior:
+1. Detect OS and settings capability.
+2. Locate the supported setting using accessibility metadata.
+3. Evaluate risk policy.
+4. Perform the action if allowed.
+5. Re-read the setting and verify it changed.
+6. Report if the OS does not expose a supported automation route.
+25. Final direction for Antigravity
+Build LiteAgent as a small, modular, local-first personal agent. Do not turn it into a large distributed platform.
+
+Prioritize in this order:
+1. Reliable agent loop and tool security.
+2. Local Device Runtime.
+3. Terminal, files, application control.
+4. Accessibility-first GUI and browser automation.
+5. Flutter client and remote pairing.
+6. Android and iOS supported integrations.
+7. Memory/RAG and workflows.
+8. Voice and developer-agent enhancements.
+9. Evaluation, packaging, and open-source release quality.
+The product promise: A user can ask LiteAgent to perform an authorized task on their computer or supported mobile device in natural language. LiteAgent plans the work, selects tools, requests approval when necessary, performs the operations, verifies the outcome, and clearly reports what happened.
+
+Do not optimize for the largest feature count. Optimize for reliable task completion, low resource usage, use

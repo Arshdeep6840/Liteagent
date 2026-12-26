@@ -28,6 +28,9 @@ class Settings(BaseSettings):
 
     db_path: Path = Field(default=Path("data/liteagent.db"))
     workspace_root: Path = Field(default=Path("workspace"))
+    allowed_roots: list[str] = Field(default_factory=list)
+    host_control_enabled: bool = Field(default=True)
+    browser_headless: bool = Field(default=True)
     mcp_config_path: Path = Field(default=Path("mcp_servers.json"))
 
     llm_base_url: str = Field(default="http://127.0.0.1:11434/v1")
@@ -89,6 +92,37 @@ class Settings(BaseSettings):
         if any(o.strip() == "*" for o in origins):
             raise ValueError("Wildcard '*' CORS origin is forbidden with Bearer auth.")
         return origins
+
+    @field_validator("allowed_roots", mode="before")
+    @classmethod
+    def parse_allowed_roots(cls, value: object) -> list[str]:
+        """Accept JSON array or semicolon/comma-separated directory list."""
+        if value is None or value == "":
+            return []
+        if isinstance(value, list):
+            return [str(item).strip() for item in value if str(item).strip()]
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                import json
+
+                parsed = json.loads(raw)
+                return [str(item).strip() for item in parsed if str(item).strip()]
+            sep = ";" if ";" in raw else ","
+            return [part.strip() for part in raw.split(sep) if part.strip()]
+        return [str(value).strip()]
+
+    @property
+    def resolved_allowed_roots(self) -> list[Path]:
+        """Return canonical deduplicated allowed roots (always includes workspace_root)."""
+        roots: list[Path] = []
+        for item in [self.workspace_root, *self.allowed_roots]:
+            resolved = Path(item).expanduser().resolve(strict=False)
+            if resolved not in roots:
+                roots.append(resolved)
+        return roots
 
     @property
     def resolved_heavy_model(self) -> str:

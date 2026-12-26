@@ -237,9 +237,57 @@ async def _migrate_v1_baseline(conn: aiosqlite.Connection) -> None:
         await conn.execute("ALTER TABLE scheduled_jobs ADD COLUMN last_status TEXT;")
 
 
+async def _migrate_v2_device_control(conn: aiosqlite.Connection) -> None:
+    """Add devices and device_commands tables for PC & mobile bridge orchestration."""
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS devices (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            platform TEXT NOT NULL CHECK(
+                platform IN ('windows', 'linux', 'macos', 'android', 'ios')
+            ),
+            capabilities_json TEXT NOT NULL DEFAULT '[]',
+            status TEXT NOT NULL DEFAULT 'online' CHECK(status IN ('online', 'offline')),
+            last_seen_at TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS device_commands (
+            id TEXT PRIMARY KEY,
+            device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+            session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+            action TEXT NOT NULL,
+            args_json TEXT NOT NULL DEFAULT '{}',
+            risk_tier INTEGER NOT NULL DEFAULT 1 CHECK(risk_tier IN (0, 1, 2)),
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(
+                status IN (
+                    'pending', 'approved', 'running', 'completed',
+                    'failed', 'rejected', 'cancelled'
+                )
+            ),
+            result_json TEXT,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_device_commands_device_status
+        ON device_commands(device_id, status, created_at);
+        """
+    )
+
+
 MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
 MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (1, _migrate_v1_baseline),
+    (2, _migrate_v2_device_control),
 ]
 
 
@@ -1346,3 +1394,300 @@ class Database:
             "tool_retry_rate": round(1.0 - valid_rate, 4),
             "route_split": route_split,
         }
+
+    # --- Audit Log, Emergency Stop & Device Bridge ---
+
+    async def list_tool_audit_log(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        tool_name: str | None = None,
+        approval_status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return paginated tool_audit_log entries ordered newest first."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if tool_name:
+            clauses.append("tool_name = ?")
+            params.append(tool_name)
+        if approval_status:
+            clauses.append("approval_status = ?")
+            params.append(approval_status)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.extend([max(1, min(limit, 500)), max(0, offset)])
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    f"""
+                    SELECT id, task_run_id, tool_name, risk_tier, args_json,
+                           approval_status, output_preview, duration_ms, created_at
+                    FROM tool_audit_log
+                    {where_sql}
+                    ORDER BY created_at DESC
+                    LIMIT ? OFFSET ?;
+                    """,
+                    tuple(params),
+                )
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    async def cancel_all_active_task_runs(self) -> int:
+        """Mark all running/waiting_approval task runs as cancelled."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                UPDATE task_runs
+                SET status = 'cancelled', completed_at = ?
+                WHERE status IN ('running', 'waiting_approval');
+                """,
+                (now,),
+            )
+            await conn.commit()
+            return cur.rowcount
+
+    async def reject_all_pending_approvals(self) -> int:
+        """Mark all pending approvals and tool_audit_log rows as rejected."""
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                "UPDATE approvals SET status = 'rejected' WHERE status = 'pending';"
+            )
+            await conn.execute(
+                """
+                UPDATE tool_audit_log
+                SET approval_status = 'rejected',
+                    output_preview = COALESCE(output_preview, 'Rejected by Emergency Stop.')
+                WHERE approval_status = 'pending';
+                """
+            )
+            await conn.commit()
+            return cur.rowcount
+
+    async def upsert_device(
+        self,
+        *,
+        device_id: str | None,
+        name: str,
+        platform: str,
+        capabilities: Sequence[str] = (),
+        status: str = "online",
+    ) -> dict[str, Any]:
+        """Register or update a paired PC/mobile device heartbeat."""
+        did = device_id or str(uuid4())
+        now = utc_now_iso()
+        caps_json = json.dumps(list(capabilities), ensure_ascii=False)
+        async with self.connect() as conn:
+            existing = await (
+                await conn.execute("SELECT created_at FROM devices WHERE id = ?;", (did,))
+            ).fetchone()
+            created_at = str(existing["created_at"]) if existing else now
+            await conn.execute(
+                """
+                INSERT INTO devices (
+                    id, name, platform, capabilities_json, status, last_seen_at, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    platform = excluded.platform,
+                    capabilities_json = excluded.capabilities_json,
+                    status = excluded.status,
+                    last_seen_at = excluded.last_seen_at;
+                """,
+                (did, name, platform, caps_json, status, now, created_at),
+            )
+            await conn.commit()
+        return {
+            "id": did,
+            "name": name,
+            "platform": platform,
+            "capabilities": list(capabilities),
+            "status": status,
+            "last_seen_at": now,
+            "created_at": created_at,
+        }
+
+    async def list_devices(self) -> list[dict[str, Any]]:
+        """List all registered devices ordered by most recently seen."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT id, name, platform, capabilities_json, status, last_seen_at, created_at
+                    FROM devices
+                    ORDER BY last_seen_at DESC;
+                    """
+                )
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for r in rows:
+            item = dict(r)
+            item["capabilities"] = json.loads(item.pop("capabilities_json") or "[]")
+            result.append(item)
+        return result
+
+    async def get_device(self, device_id: str) -> dict[str, Any] | None:
+        """Fetch a single registered device by ID."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT id, name, platform, capabilities_json, status, last_seen_at, created_at
+                    FROM devices
+                    WHERE id = ?;
+                    """,
+                    (device_id,),
+                )
+            ).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        item["capabilities"] = json.loads(item.pop("capabilities_json") or "[]")
+        return item
+
+    async def delete_device(self, device_id: str) -> bool:
+        """Remove a registered device and cascade-delete its commands."""
+        async with self.connect() as conn:
+            cur = await conn.execute("DELETE FROM devices WHERE id = ?;", (device_id,))
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def enqueue_device_command(
+        self,
+        *,
+        device_id: str,
+        action: str,
+        args: dict[str, Any],
+        risk_tier: int = 1,
+        session_id: str | None = None,
+        status: str = "pending",
+    ) -> dict[str, Any]:
+        """Queue an authorized command for a remote mobile/PC device to execute."""
+        cmd_id = str(uuid4())
+        now = utc_now_iso()
+        args_json = json.dumps(args, ensure_ascii=False)
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO device_commands (
+                    id, device_id, session_id, action, args_json, risk_tier,
+                    status, result_json, error, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?);
+                """,
+                (cmd_id, device_id, session_id, action, args_json, risk_tier, status, now, now),
+            )
+            await conn.commit()
+        return {
+            "id": cmd_id,
+            "device_id": device_id,
+            "session_id": session_id,
+            "action": action,
+            "args": args,
+            "risk_tier": risk_tier,
+            "status": status,
+            "result": None,
+            "error": None,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    async def list_device_commands(
+        self,
+        device_id: str,
+        *,
+        status: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """List queued or historical commands for a device."""
+        if status:
+            sql = """
+                SELECT id, device_id, session_id, action, args_json, risk_tier,
+                       status, result_json, error, created_at, updated_at
+                FROM device_commands
+                WHERE device_id = ? AND status = ?
+                ORDER BY created_at DESC
+                LIMIT ?;
+            """
+            params: tuple[Any, ...] = (device_id, status, max(1, min(limit, 200)))
+        else:
+            sql = """
+                SELECT id, device_id, session_id, action, args_json, risk_tier,
+                       status, result_json, error, created_at, updated_at
+                FROM device_commands
+                WHERE device_id = ?
+                ORDER BY created_at DESC
+                LIMIT ?;
+            """
+            params = (device_id, max(1, min(limit, 200)))
+        async with self.connect() as conn:
+            rows = await (await conn.execute(sql, params)).fetchall()
+        items: list[dict[str, Any]] = []
+        for r in rows:
+            item = dict(r)
+            item["args"] = json.loads(item.pop("args_json") or "{}")
+            raw_res = item.pop("result_json")
+            item["result"] = json.loads(raw_res) if raw_res else None
+            items.append(item)
+        return items
+
+    async def update_device_command(
+        self,
+        command_id: str,
+        *,
+        status: str,
+        result: dict[str, Any] | None = None,
+        error: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Update status and result of a device command."""
+        now = utc_now_iso()
+        res_json = json.dumps(result, ensure_ascii=False) if result is not None else None
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                UPDATE device_commands
+                SET status = ?, result_json = COALESCE(?, result_json),
+                    error = COALESCE(?, error), updated_at = ?
+                WHERE id = ?;
+                """,
+                (status, res_json, error, now, command_id),
+            )
+            await conn.commit()
+            if cur.rowcount == 0:
+                return None
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT id, device_id, session_id, action, args_json, risk_tier,
+                           status, result_json, error, created_at, updated_at
+                    FROM device_commands
+                    WHERE id = ?;
+                    """,
+                    (command_id,),
+                )
+            ).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        item["args"] = json.loads(item.pop("args_json") or "{}")
+        raw_res = item.pop("result_json")
+        item["result"] = json.loads(raw_res) if raw_res else None
+        return item
+
+    async def cancel_all_pending_device_commands(self) -> int:
+        """Cancel all pending/approved/running device commands during emergency stop."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                UPDATE device_commands
+                SET status = 'cancelled',
+                    error = 'Cancelled by Emergency Stop.',
+                    updated_at = ?
+                WHERE status IN ('pending', 'approved', 'running');
+                """,
+                (now,),
+            )
+            await conn.commit()
+            return cur.rowcount

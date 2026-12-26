@@ -1,261 +1,368 @@
-# Software Requirements Specification (SRS)
+# LiteAgent SRS v1.1 – Autonomous Device Control Extension
 
-**Project:** Lightweight Open-Source Cross-Platform AI Assistant (*LiteAgent*)
+**Project:** Lightweight Open-Source Cross-Platform AI Assistant
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Date:** December 25, 2026
-
-**Standard:** ISO/IEC/IEEE 29148 (IEEE 830)
+**Objective:** Extend LiteAgent from a conversational AI assistant into an autonomous personal AI agent capable of operating computers and supported mobile devices through natural-language instructions.
 
 ---
 
-## 1. Introduction
+## 1. Updated Scope
 
-### 1.1 Purpose
+### 1.2 Scope – Additional In-Scope Requirements
 
-This document specifies the functional, architectural, interface, security, and evaluation requirements for **LiteAgent**—a lightweight, 100% open-source AI assistant that operates seamlessly across both mobile devices and laptops while executing complex, multi-step tasks locally without relying on proprietary cloud LLM APIs.
+LiteAgent shall provide autonomous device operation capabilities.
 
-### 1.2 Scope
+The system shall support:
 
-**In Scope:**
+1. Opening, closing, and switching between desktop applications.
+2. Executing terminal commands independently.
+3. Interacting with graphical user interfaces.
+4. Operating mouse and keyboard inputs.
+5. Capturing and understanding screenshots.
+6. Managing files and directories.
+7. Operating supported browsers.
+8. Installing and managing authorized software.
+9. Automating supported Android device operations.
+10. Integrating with supported iOS automation capabilities.
+11. Executing multi-step tasks without requiring continuous user instructions.
+12. Monitoring execution and recovering from recoverable failures.
 
-* A **Hybrid Hub-and-Spoke** system where a lightweight Python agent runtime runs on the user's laptop (or home server) and serves a unified cross-platform client on laptop and mobile over an encrypted private network.
-* Dynamic model routing between fast small models (for simple chat and intent classification) and stronger local reasoning models (for multi-step planning and tool use).
-* Extensible tool execution via the **Model Context Protocol (MCP)** with Human-in-the-Loop (HITL) approval gates for mutating or destructive actions.
-* Local persistent memory and Retrieval-Augmented Generation (RAG) backed by a single-file SQLite database.
-* An optional offline on-device inference mode on mobile for lightweight queries when the hub is unreachable.
+### Additional Out-of-Scope Clarification
 
-**Out of Scope (v1.0):**
-
-* Multi-tenant SaaS hosting, user billing, or public internet exposure.
-* Fine-tuning or pre-training custom foundation models.
-* Deep OS-level root automation on iOS/Android beyond standard OS share sheets and app intents.
-
-### 1.3 Definitions, Acronyms, and Abbreviations
-
-| Term | Definition |
-| --- | --- |
-| **GGUF** | Quantized binary model file format used by `llama.cpp` for efficient CPU/GPU/mobile inference. |
-| **HITL** | Human-in-the-Loop; pausing agent execution to obtain explicit user approval before running sensitive tools. |
-| **Hub** | The user's laptop or home workstation hosting the FastAPI agent backend, SQLite store, MCP servers, and primary LLM runtime. |
-| **MCP** | Model Context Protocol; an open standard for connecting LLM agents to external tools, filesystems, and data sources. |
-| **PWA** | Progressive Web App; an installable web application that works across mobile and desktop browsers. |
-| **RAG** | Retrieval-Augmented Generation; retrieving relevant chunks from local documents to ground LLM answers. |
-| **SSE** | Server-Sent Events; lightweight unidirectional HTTP streaming used to stream tokens and task progress to clients. |
-| **WAL** | Write-Ahead Logging; a SQLite concurrency mode enabling safe concurrent reads and writes with crash recovery. |
+- Bypassing operating-system security restrictions.
+- Unauthorized access to devices or accounts.
+- Unrestricted background control of iOS applications.
+- Root-level or administrator-level operations without explicit authorization.
+- Circumventing application security, authentication, or permission controls.
 
 ---
 
-## 2. Overall Description
+## 2. Updated Product Perspective
 
-### 2.1 Product Perspective
+### 2.1 Autonomous Device Operation
 
-Running a complex, tool-calling 8B–30B parameter model directly on a smartphone causes severe thermal throttling, rapid battery drain, and out-of-memory crashes. Conversely, relying solely on tiny 1B–3B mobile models yields poor multi-step reasoning and brittle JSON tool calling.
+LiteAgent shall operate through two primary components:
 
-LiteAgent resolves this trade-off with a **Hub-and-Spoke architecture**:
+**A. AI Hub**
 
-1. **Primary Execution (Online Mode):** The mobile or laptop UI sends prompts over a private encrypted tunnel (Tailscale or WireGuard) to the Python Hub running on the user's laptop. The Hub handles RAG retrieval, multi-step planning, MCP tool execution, and heavy inference.
-2. **Degraded Execution (Offline Mobile Mode):** When the Hub is offline or unreachable, the mobile client automatically falls back to a quantized 2B–4B local GGUF model for basic Q&A, drafting, and queuing complex tasks for execution once connectivity resumes.
+Responsible for:
+- Natural-language understanding.
+- Model routing.
+- Task planning.
+- MCP tool discovery.
+- Execution orchestration.
+- Memory and RAG.
+- Approval management.
+- Task monitoring and recovery.
 
-### 2.2 User Classes and Characteristics
+**B. Device Runtime**
 
-| User Class | Technical Level | Primary Needs |
-| --- | --- | --- |
-| **Primary Owner (Self-Hoster)** | Intermediate to Advanced | Easy local setup, predictable RAM usage, full control over models, tools, and privacy. |
-| **Daily Mobile User** | General | Fast response streaming, clean step-by-step progress visibility, one-tap approval for sensitive actions, offline resilience. |
-| **Tool / Extension Developer** | Advanced | Standardized MCP integration so new capabilities can be added without modifying core agent code. |
+A lightweight local companion service responsible for interacting with the operating system.
 
-### 2.3 Operating Environment
+Responsibilities:
+- Application launching.
+- Terminal execution.
+- Filesystem operations.
+- Keyboard and mouse control.
+- Screenshot capture.
+- GUI automation.
+- Clipboard operations.
+- Process management.
+- Device status monitoring.
 
-* **Hub (Laptop / Desktop):** Linux (Ubuntu 22.04+), Windows 11, or macOS 13+; Python 3.11+; minimum 8 GB RAM (16 GB recommended); optional NVIDIA CUDA, Apple Silicon Metal, or Vulkan GPU acceleration.
-* **Mobile Client:** Android 12+ or iOS 16+; minimum 4 GB RAM for thin-client mode (6–8 GB RAM required if enabling optional on-device offline GGUF inference).
-* **Network Transport:** Local LAN or private peer-to-peer VPN mesh (Tailscale Serve or self-hosted WireGuard).
+The Device Runtime shall expose authorized capabilities to the AI Hub through authenticated local APIs or MCP.
 
-### 2.4 Design and Implementation Constraints
+### 2.2 Device Operation Modes
 
-* **Licensing:** Every component (models, inference engine, framework, database, UI, networking) must use a permissive or copyleft open-source license (Apache 2.0, MIT, BSD, or GPL/LGPL where compatible). Zero paid or closed-source API dependencies.
-* **Quantization Floor:** Tool-calling models on the Hub must not be quantized below 4-bit (Q4_K_M or higher), as aggressive lower-bit quantization significantly degrades structured JSON tool-call accuracy.
-* **Zero Daemon Bloat:** Avoid heavy external infrastructure (no separate Elasticsearch, Redis, or Kafka clusters required for core operation). SQLite handles state, history, and vector search in a single file.
+The system shall support three operating modes:
 
-### 2.5 Assumptions and Dependencies
+1. **Local Mode:** AI Hub and Device Runtime operate on the same computer.
+2. **Remote Mode:** A mobile or desktop client sends tasks to the Hub, which operates the connected computer.
+3. **Mobile Device Mode:** The Hub communicates with an authorized mobile companion to execute supported operations directly on that device.
 
-* The Hub laptop is powered on and awake when remote mobile execution of heavy tasks is required (or deployed on an always-on low-power home server/mini-PC).
-* Selected open-weight models natively support function/tool calling and at least a 32K token context window so multi-step tool outputs do not evict system instructions.
-
----
-
-## 3. System Architecture and Technology Stack
-
-The stack covers the full GenAI lifecycle—from inference and embeddings to tool orchestration, evaluation, and cross-platform delivery—while minimizing memory overhead.
-
-| Layer | Selected Open-Source Tech | Architectural Rationale |
-| --- | --- | --- |
-| **Inference Runtime (Hub)** | `Ollama` or `llama.cpp` (`llama-server`) | Lightweight C++ runtime with OpenAI-compatible local API and hardware acceleration across CPU/GPU. |
-| **Inference Runtime (Mobile Offline)** | `llama.cpp` (Android NDK / iOS Metal) or ExecuTorch | Runs quantized 2B–4B GGUF models directly on mobile hardware without cloud calls. |
-| **Open Models** | Hub: Qwen3 (8B–14B) or Gemma 4 (26B A4B) / Mobile: Gemma 4 E2B or Qwen3.5-4B | Apache 2.0 weights with reliable tool calling; mixture-of-experts or compact dense footprints fit laptop RAM. |
-| **Agent Orchestration** | Python + **Pydantic AI** (or **LangGraph**) | Pydantic AI enforces strict typed validation on LLM tool arguments; LangGraph can be used if durable multi-hour graph checkpoints are needed. |
-| **Backend API** | **FastAPI** + Uvicorn | Async Python server with minimal RAM footprint and native SSE/WebSocket streaming. |
-| **Tool Protocol** | **Model Context Protocol (MCP)** | Decouples tool logic from the agent core; supports modular local servers for files, shell, browser, and web search. |
-| **Embeddings & Local RAG** | `nomic-embed-text` (or `bge-small-en-v1.5`) + **`sqlite-vec`** | Fast local embeddings stored directly inside SQLite—eliminates running a separate vector database server. |
-| **Database** | **SQLite 3** (WAL mode) | Single-file persistence for chat threads, agent task checkpoints, approval logs, and vector embeddings. |
-| **Cross-Platform UI** | **Flutter** (single codebase) or **React/Svelte PWA** | One UI codebase targets Android, iOS, Linux, Windows, and macOS. |
-| **Private Networking** | **Tailscale Serve** or self-hosted **WireGuard** | Encrypts phone-to-laptop traffic with zero public port forwarding. |
+The system shall clearly distinguish between controlling the computer remotely and controlling the mobile device itself.
 
 ---
 
-## 4. Functional Requirements
+## 3. Updated System Architecture
 
-Priorities follow MoSCoW: **Must** (required for MVP), **Should** (required for v1.0), **Could** (post-v1.0 enhancement).
+### 3.1 Additional Architecture Components
 
-### 4.1 Conversational Interface & Model Routing
+| Component | Responsibility | Suggested Technology |
+|---|---|---|
+| Device Runtime | Local OS interaction | Python |
+| Application Manager | Launch and manage applications | OS process APIs |
+| Terminal Manager | Execute commands | subprocess, PowerShell |
+| Desktop Automation | Mouse and keyboard operations | PyAutoGUI, pywinauto |
+| Accessibility Controller | Inspect application UI elements | Windows UI Automation, Linux AT-SPI, macOS Accessibility |
+| Screen Controller | Capture and inspect screens | OS screenshot APIs |
+| Browser Controller | Browser interaction | Playwright |
+| File System Controller | Manage files and folders | Python pathlib |
+| Process Manager | Monitor and manage processes | psutil |
+| Android Bridge | Android automation | ADB, Appium, AccessibilityService |
+| iOS Bridge | Supported iOS automation | Shortcuts, App Intents, Appium/XCUITest |
+| Permission Manager | Authorize sensitive actions | Policy engine |
+| Task Executor | Execute and verify workflows | Python agent runtime |
 
-| ID | Priority | Requirement |
-| --- | --- | --- |
-| **FR-001** | Must | The system shall stream assistant responses token-by-token to both mobile and laptop clients via SSE or WebSockets, alongside real-time status events (e.g., *Planning*, *Calling Tool*, *Waiting for Approval*). |
-| **FR-002** | Should | The Hub shall classify incoming prompts by complexity and route simple Q&A/summarization requests to a lightweight fast model while routing multi-step or tool-dependent requests to the primary reasoning model. |
-| **FR-003** | Must | The client shall allow the user to cancel an in-progress generation or multi-step task at any time, immediately halting inference and terminating active tool subprocesses. |
-| **FR-004** | Could | When the Hub is unreachable, the mobile client shall detect offline status within 3 seconds, switch to the on-device 2B–4B GGUF model, and allow users to queue complex tool tasks for automatic sync upon reconnection. |
+### 3.2 Operating System Support
 
-### 4.2 Agentic Planning & Complex Task Execution
+**Windows**
+- CMD execution.
+- PowerShell execution.
+- Application launching.
+- Windows UI Automation.
+- Keyboard and mouse interaction.
+- Process and service management.
+- File management.
 
-| ID | Priority | Requirement |
-| --- | --- | --- |
-| **FR-005** | Must | The agent engine shall decompose complex user requests into an ordered sequence of tool calls and reasoning steps, emitting structured progress updates per step. |
-| **FR-006** | Must | Every tool invocation emitted by the LLM shall be validated against a strict Pydantic schema before execution; malformed tool calls shall trigger a structured retry prompt with the exact validation error. |
-| **FR-007** | Must | The agent loop shall enforce configurable safety caps—including a maximum step count (default: 10 iterations) and a maximum wall-clock timeout per task (default: 180 seconds)—to prevent infinite loops. |
-| **FR-008** | Should | The system shall persist intermediate task state after each step in SQLite so interrupted multi-step workflows can be inspected or resumed after a crash or restart. |
-| **FR-009** | Must | If a tool returns an error or times out, the agent shall capture the error payload, attempt up to 2 self-correction retries where safe, and report a clear failure explanation to the user if recovery fails. |
+**Linux**
+- Bash execution.
+- Desktop application launching.
+- AT-SPI accessibility integration.
+- X11 and supported Wayland automation.
+- Process and filesystem management.
 
-### 4.3 Tool Integration via MCP
+**macOS**
+- Shell execution.
+- Application launching.
+- Accessibility API integration.
+- Keyboard and mouse automation.
+- Process and filesystem management.
 
-| ID | Priority | Requirement |
-| --- | --- | --- |
-| **FR-010** | Must | The Hub shall include an MCP client capable of loading and discovering tools dynamically from local MCP servers defined in a single configuration file (`mcp_servers.json`). |
-| **FR-011** | Must | The system shall ship with a core sandboxed starter toolset: (a) local workspace file read/write, (b) restricted shell command execution, (c) web fetch/search (via self-hosted SearXNG or DuckDuckGo), and (d) local RAG knowledge search. |
-| **FR-012** | Must | Every registered tool shall be assigned one of three explicit risk tiers: **Tier 0 (Read-Only)**, **Tier 1 (Local Write / External Read)**, or **Tier 2 (Shell / Delete / External Mutation)**. |
-| **FR-013** | Should | Users shall be able to enable or disable individual MCP servers and tools from the UI without restarting the Hub backend. |
-
-### 4.4 Human-in-the-Loop (HITL) Safety & Approvals
-
-| ID | Priority | Requirement |
-| --- | --- | --- |
-| **FR-014** | Must | Tier 0 tools shall execute automatically, whereas Tier 1 (configurable) and all Tier 2 tools shall pause agent execution and emit an approval request payload to the active client. |
-| **FR-015** | Must | The client approval prompt shall display the exact tool name, target path/URL, full arguments or shell command, and a one-tap **Approve**, **Edit & Approve**, or **Reject** action. |
-| **FR-016** | Must | Unanswered approval requests shall expire automatically after a configurable timeout (default: 5 minutes) and default to **Reject**, logging the event to the audit table. |
-
-### 4.5 Memory, Embeddings & Local RAG
-
-| ID | Priority | Requirement |
-| --- | --- | --- |
-| **FR-017** | Must | The system shall store all conversation sessions, messages, tool call traces, and user-defined persistent preferences in a local SQLite database. |
-| **FR-018** | Should | The Hub shall provide a document ingestion pipeline supporting Markdown, plain text, PDF, and source code files: extracting text, splitting into overlapping chunks (e.g., 500–800 tokens with 15% overlap), generating local embeddings, and indexing them in `sqlite-vec`. |
-| **FR-019** | Should | When answering questions grounded in local files, the agent shall retrieve top-K chunks (hybrid keyword + vector similarity) and cite the source filename and section/page in its response. |
-| **FR-020** | Must | The system shall perform context window management—automatically summarizing or pruning older conversation turns and truncating oversized tool outputs—so prompts remain within 80% of the active model's context limit. |
-
-### 4.6 Cross-Platform Client & Voice Support
-
-| ID | Priority | Requirement |
-| --- | --- | --- |
-| **FR-021** | Must | A single UI codebase shall run responsively on mobile viewports (Android/iOS) and desktop viewports (Linux/Windows/macOS), synchronizing active sessions in real time from the Hub. |
-| **FR-022** | Should | Users shall be able to start a complex task on their laptop and monitor progress or tap **Approve** on their phone (and vice versa) via shared session state. |
-| **FR-023** | Could | The system shall support optional voice interaction using open-source Speech-to-Text (`whisper.cpp`) and Text-to-Speech (`Piper TTS`) running locally on the Hub or device. |
+Automation capabilities shall be detected at runtime. Unsupported operations must be reported rather than silently failing.
 
 ---
 
-## 5. External Interface Requirements
+## 4. New Functional Requirements
 
-### 5.1 User Interface Views
+### 4.7 Desktop Application Control
 
-1. **Chat & Task Stream View:** Displays streaming Markdown responses, collapsible reasoning/tool-call accordions showing inputs and outputs, and a live Stop button.
-2. **HITL Approval Card:** Inline modal/card highlighting privileged actions (e.g., exact bash command or file diff) with clear visual distinction between safe reads and mutating writes.
-3. **Knowledge & Files Drawer:** Upload or point to local directories for RAG indexing with indexing status indicators.
-4. **System Status & Model Switcher:** Displays Hub connectivity (Online via Private Mesh vs. Offline Local Mode), active model name, RAM/VRAM usage, and enabled MCP tools.
+| ID | Priority | Requirement |
+|---|---|---|
+| FR-024 | Must | The system shall launch desktop applications using application names, executable paths, or registered application identifiers. |
+| FR-025 | Must | The system shall close, minimize, maximize, and switch between supported applications. |
+| FR-026 | Must | The system shall detect running applications and retrieve their process information. |
+| FR-027 | Must | The system shall inspect supported application interfaces using accessibility APIs or visual screen analysis. |
+| FR-028 | Must | The system shall interact with supported GUI elements through mouse and keyboard automation. |
+| FR-029 | Should | The system shall detect active windows and maintain awareness of the currently focused application. |
+| FR-030 | Should | The system shall capture screenshots and provide them to a vision-capable model for screen understanding. |
+| FR-031 | Should | The system shall verify whether application interactions produced the expected result. |
 
-### 5.2 Backend REST & Streaming API Contract
+### 4.8 Terminal and Command Execution
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR-032 | Must | The system shall execute Windows CMD, PowerShell, and Linux/macOS shell commands independently when required by a task. |
+| FR-033 | Must | The system shall capture standard output, standard error, exit codes, and execution duration. |
+| FR-034 | Must | The system shall support command execution timeouts and subprocess termination. |
+| FR-035 | Must | The system shall support long-running processes with status monitoring. |
+| FR-036 | Must | The system shall maintain task context across sequential command executions. |
+| FR-037 | Must | The system shall identify command execution failures and attempt safe recovery. |
+| FR-038 | Must | The system shall enforce command-level permission policies and execution restrictions. |
+| FR-039 | Should | The system shall support interactive terminal sessions where required, including input to running processes. |
+| FR-040 | Should | The system shall allow users to configure approved executable paths and working directories. |
+
+### 4.9 Filesystem and Operating System Operations
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR-041 | Must | The system shall search files and directories in authorized locations. |
+| FR-042 | Must | The system shall create, read, edit, copy, move, and rename files. |
+| FR-043 | Must | The system shall organize files based on user instructions. |
+| FR-044 | Must | The system shall detect duplicate files using configurable matching strategies. |
+| FR-045 | Must | The system shall manage files and directories according to configured permissions. |
+| FR-046 | Should | The system shall support application installation and uninstallation through authorized package managers. |
+| FR-047 | Should | The system shall provide file previews and diffs before applying substantial modifications. |
+| FR-048 | Should | The system shall support configurable backup and rollback for supported file operations. |
+
+### 4.10 Autonomous Task Execution
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR-049 | Must | The agent shall convert natural-language requests into executable task plans. |
+| FR-050 | Must | The agent shall independently select appropriate tools and applications for each task. |
+| FR-051 | Must | The agent shall execute sequential and dependent operations without requiring instructions after every step. |
+| FR-052 | Must | The agent shall maintain task state, completed steps, pending steps, and execution results. |
+| FR-053 | Must | The agent shall verify the result of important operations before marking a task completed. |
+| FR-054 | Must | The agent shall retry recoverable failures within configurable limits. |
+| FR-055 | Must | The agent shall stop execution when required permissions are denied or safety restrictions are triggered. |
+| FR-056 | Must | The user shall be able to pause, resume, cancel, or inspect an active task. |
+| FR-057 | Should | The agent shall support conditional workflows, loops, and task dependencies. |
+| FR-058 | Should | The agent shall resume eligible interrupted tasks using persisted checkpoints. |
+| FR-059 | Should | The agent shall distinguish completed, partially completed, failed, and awaiting-approval tasks. |
+
+### 4.11 Mobile Device Automation
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR-060 | Must | The system shall register and authenticate supported mobile devices. |
+| FR-061 | Must | The system shall detect device connectivity and available automation capabilities. |
+| FR-062 | Should | Android integration shall support launching applications and interacting with supported UI elements. |
+| FR-063 | Should | Android integration shall support authorized notification access and file operations. |
+| FR-064 | Should | Android integration shall support screenshot capture and supported UI automation. |
+| FR-065 | Should | The iOS integration shall support authorized Shortcuts and App Intents workflows. |
+| FR-066 | Should | The system shall communicate mobile task progress and execution results to the Hub. |
+| FR-067 | Should | The system shall support remote approval of mobile operations from an authorized client. |
+| FR-068 | Could | The system shall support selected device-to-device file transfer operations. |
+
+### 4.12 Background Task Management
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR-069 | Must | The system shall maintain the status of active and queued tasks. |
+| FR-070 | Must | The system shall notify users when a task requires approval, fails, or completes. |
+| FR-071 | Should | The system shall support background task execution while the client interface is closed, subject to OS lifecycle restrictions. |
+| FR-072 | Should | The system shall support task scheduling and recurring workflows. |
+| FR-073 | Should | The system shall provide execution history and task result summaries. |
+
+---
+
+## 5. Updated External Interface Requirements
+
+### 5.1 Additional User Interface Views
+
+5. **Device Dashboard:** Displays connected devices, operating systems, connection status, and available capabilities.
+
+6. **Application Controller:** Displays running applications and provides authorized application-management controls.
+
+7. **Terminal Execution View:** Displays executed commands, output, errors, duration, and execution status.
+
+8. **Live Automation View:** Displays screenshots, current application context, and task execution progress.
+
+9. **Task Planner View:** Displays the agent's planned steps, completed actions, and pending operations.
+
+10. **Permission Management View:** Allows users to configure tool access, device permissions, approved directories, and execution policies.
+
+11. **Execution History:** Displays previous tasks, command history, approval decisions, and execution results.
+
+### 5.2 Additional Backend API Endpoints
 
 | Endpoint | Method | Description |
-| --- | --- | --- |
-| `/api/v1/health` | `GET` | Returns Hub liveness, loaded model status, RAM usage, and active MCP server count. |
-| `/api/v1/sessions` | `GET`, `POST` | Lists conversation threads or creates a new session. |
-| `/api/v1/sessions/{id}/messages` | `GET` | Retrieves paginated message history and tool traces for cross-device sync. |
-| `/api/v1/chat/stream` | `POST` | Accepts a user prompt and session ID; returns an `text/event-stream` emitting `token`, `tool_start`, `tool_result`, `approval_required`, `error`, and `done` events. |
-| `/api/v1/approvals/{approval_id}` | `POST` | Submits user decision (`approve`, `reject`, or `modify`) to resume a paused agent task. |
-| `/api/v1/rag/ingest` | `POST` | Uploads or registers a local file/folder for asynchronous chunking and embedding. |
-| `/api/v1/tools` | `GET`, `PATCH` | Lists discovered MCP tools, risk tiers, and allows toggling tool availability. |
+|---|---|---|
+| `/api/v1/devices` | GET, POST | Register and list devices. |
+| `/api/v1/devices/{id}` | GET, DELETE | Retrieve or unregister a device. |
+| `/api/v1/devices/{id}/capabilities` | GET | Retrieve supported device operations. |
+| `/api/v1/apps` | GET | List available and running applications. |
+| `/api/v1/apps/launch` | POST | Launch an authorized application. |
+| `/api/v1/apps/close` | POST | Close an application. |
+| `/api/v1/terminal/execute` | POST | Execute an authorized terminal command. |
+| `/api/v1/terminal/{id}` | GET | Retrieve command execution status and output. |
+| `/api/v1/desktop/screenshot` | GET | Capture the authorized desktop screen. |
+| `/api/v1/desktop/action` | POST | Execute a permitted GUI action. |
+| `/api/v1/files/operations` | POST | Execute authorized filesystem operations. |
+| `/api/v1/tasks` | GET, POST | Create and retrieve agent tasks. |
+| `/api/v1/tasks/{id}` | GET, PATCH | Inspect or control an active task. |
+| `/api/v1/tasks/{id}/cancel` | POST | Cancel a running task. |
+| `/api/v1/permissions` | GET, PATCH | Retrieve and configure permissions. |
 
-### 5.3 Software & Hardware Interfaces
-
-* **Inference Interface:** Communicates with `Ollama` (`[http://127.0.0.1:11434](http://127.0.0.1:11434)`) or `llama-server` (`[http://127.0.0.1:8080/v1](http://127.0.0.1:8080/v1)`) via the OpenAI-compatible HTTP chat completions schema.
-* **MCP Transport:** Supports `stdio` for lightweight local subprocess MCP servers and `Streamable HTTP / SSE` for containerized tool servers.
-
----
-
-## 6. Data Design and Storage Schema
-
-All structured and vector data resides in a single SQLite database (`liteagent.db`) running in **WAL mode** to stay lightweight and portable (backup is a single file copy).
-
-| Table | Key Columns | Purpose |
-| --- | --- | --- |
-| `sessions` | `id (UUID)`, `title`, `created_at`, `updated_at`, `active_model` | Tracks conversation threads synced across laptop and mobile. |
-| `messages` | `id`, `session_id (FK)`, `role`, `content`, `token_count`, `created_at` | Stores full chat history and summarized context blocks. |
-| `task_runs` | `id`, `session_id (FK)`, `status`, `step_count`, `state_json`, `started_at`, `completed_at` | Persists multi-step agent execution state and crash-recovery checkpoints. |
-| `tool_audit_log` | `id`, `task_run_id (FK)`, `tool_name`, `risk_tier`, `args_json`, `approval_status`, `output_preview`, `duration_ms` | Immutable audit trail of every tool call and user approval decision. |
-| `documents` | `id`, `source_path`, `content_hash`, `chunk_count`, `indexed_at` | Tracks ingested local documents and prevents duplicate re-indexing via SHA-256 hash checks. |
-| `document_chunks` | `id`, `document_id (FK)`, `chunk_index`, `text`, `metadata_json` | Stores text chunks and source citations (filename, page/line number). |
-| `chunk_embeddings` | `chunk_id`, `embedding (FLOAT[768])` *(virtual `sqlite-vec` table)* | Performs fast local cosine-similarity vector search with minimal memory footprint. |
+All endpoints shall enforce authentication, authorization, input validation, and appropriate risk policies.
 
 ---
 
-## 7. Non-Functional Requirements
+## 6. Additional Database Tables
 
-### 7.1 Performance and Resource Budgets
+| Table | Important Columns | Purpose |
+|---|---|---|
+| `devices` | id, device_name, os_type, status, last_seen | Registered devices. |
+| `device_capabilities` | id, device_id, capability, enabled | Available device operations. |
+| `applications` | id, device_id, app_name, executable_path | Application registry. |
+| `execution_sessions` | id, device_id, task_run_id, status | Device execution sessions. |
+| `command_history` | id, task_run_id, command, exit_code, duration_ms | Terminal execution records. |
+| `task_steps` | id, task_run_id, step_number, action, status, result | Individual task steps. |
+| `permission_policies` | id, capability, risk_level, approval_required | Permission rules. |
+| `device_events` | id, device_id, event_type, timestamp | Device connectivity and operational events. |
 
-| ID | Metric | Target |
-| --- | --- | --- |
-| **NFR-001** | Hub Backend Idle RAM (excluding LLM weights) | Maximum of 300 MB RSS for FastAPI, agent engine, SQLite, and idle MCP servers. |
-| **NFR-002** | Mobile Client RAM (Thin Mode) | Maximum of 150 MB RSS. |
-| **NFR-003** | Mobile Client RAM (Optional Offline GGUF Mode) | Maximum of 2.5 GB RSS while actively loaded; auto-unload weights after 5 minutes of inactivity to protect battery and OS stability. |
-| **NFR-004** | Time to First Token (TTFT) | Under 1.5 seconds on laptop GPU (under 4 seconds on CPU-only) for short prompts once the model is warm in memory. |
-| **NFR-005** | Local RAG Retrieval Latency | Under 200 milliseconds for top-5 hybrid search across 10,000 indexed chunks. |
+Sensitive credentials and tokens shall not be stored as plaintext database values.
 
-### 7.2 Security and Privacy
+---
+
+## 7. Additional Non-Functional Requirements
 
 | ID | Requirement |
-| --- | --- |
-| **NFR-006** | **Localhost-Only Binding:** The Hub API and LLM inference server shall bind strictly to `127.0.0.1` and never listen on `0.0.0.0` without an explicit reverse proxy or private mesh tunnel. |
-| **NFR-007** | **Authentication:** Every API request from mobile or laptop clients shall require a high-entropy Bearer API token (minimum 256-bit) stored securely in the mobile OS Keychain/Keystore, even over a private VPN. |
-| **NFR-008** | **Filesystem & Shell Sandboxing:** File tools shall enforce canonical path validation restricted to explicitly allowlisted workspace directories (preventing `../` path traversal). Shell execution shall run inside a rootless Docker container or restricted unprivileged subprocess with resource limits (`ulimit`) and a command timeout. |
-| **NFR-009** | **Prompt Injection Defense:** Data retrieved from web pages, PDFs, or external documents shall be wrapped in clear untrusted-data delimiters and shall never override Tier 1/Tier 2 HITL approval gates. |
-| **NFR-010** | **Zero Telemetry:** No prompts, embeddings, tool outputs, or crash logs shall leave the user's devices or private network. |
-
-### 7.3 Reliability and Maintainability
-
-| ID | Requirement |
-| --- | --- |
-| **NFR-011** | **Graceful Degradation:** If an MCP server crashes, the Hub shall isolate the failure, mark only that server's tools unavailable, and keep the rest of the assistant operational. |
-| **NFR-012** | **Configuration-Driven Swapping:** Changing the LLM model, quantization, embedding model, or MCP server list shall require only editing a `.env` or YAML/JSON configuration file—zero code modifications. |
-| **NFR-013** | **Structured Logging:** All backend errors, latencies, token counts, and tool executions shall be emitted as structured JSON logs with automatic log rotation. |
+|---|---|
+| NFR-014 | Device Runtime shall use minimal system resources when idle. |
+| NFR-015 | Device Runtime shall not accept unauthenticated remote commands. |
+| NFR-016 | All remote device communications shall use authenticated encrypted transport. |
+| NFR-017 | The system shall prevent unauthorized filesystem access and directory traversal. |
+| NFR-018 | The system shall isolate terminal execution from the agent's unrestricted host environment wherever practical. |
+| NFR-019 | The system shall enforce command execution timeouts and resource limits. |
+| NFR-020 | The system shall log device actions, terminal executions, permission decisions, and task outcomes. |
+| NFR-021 | The system shall prevent accidental repeated execution of non-idempotent actions. |
+| NFR-022 | The system shall support immediate cancellation of active automation tasks. |
+| NFR-023 | The system shall clearly report unsupported OS and device capabilities. |
+| NFR-024 | The system shall prevent untrusted screen content, files, and webpages from changing permission policies. |
 
 ---
 
-## 8. Evaluation, Testing, and Acceptance Criteria
+## 8. Additional Acceptance Tests
 
-Because LLM agents are non-deterministic, traditional unit tests alone are insufficient. LiteAgent requires a four-tier verification suite before release:
-
-| Test Tier | What Is Tested | Acceptance Threshold |
-| --- | --- | --- |
-| **1. Unit & API Integration (`pytest`)** | FastAPI endpoints, SSE streaming, SQLite WAL concurrency, path-traversal guards, token auth, and MCP client lifecycle. | At least 85% code coverage on core Python modules; 100% pass on security guards. |
-| **2. Tool-Calling & Agent Eval Suite** | A curated golden dataset of 30–50 realistic single-step and multi-step prompts (file edits, web lookups, chained research + summary tasks) executed against the target local GGUF model. | At least 95% valid JSON schema compliance on first attempt; at least 85% end-to-end task completion without exceeding the step limit. |
-| **3. RAG Quality Evaluation** | Automated evaluation over a sample corpus of personal docs measuring retrieval recall (top-5) and answer faithfulness (no fabricated citations). | At least 85% top-5 retrieval recall; zero hallucinated filenames. |
-| **4. Red-Team & Resource Soak Test** | Malicious prompt-injection payloads hidden inside test PDFs/webpages attempting to execute shell commands; 30-minute sustained session monitoring RAM, CPU, and mobile battery/thermals. | Zero unauthorized Tier 2 tool executions bypassing HITL approval; zero memory leaks; Hub idle RAM stays under 300 MB. |
+1. Launch an installed application using a natural-language instruction.
+2. Open a terminal and execute a multi-command workflow.
+3. Create and modify files within an authorized workspace.
+4. Open a browser and perform a search.
+5. Inspect a screenshot and identify the active application.
+6. Execute a multi-step software setup workflow.
+7. Detect and recover from a failed command.
+8. Cancel an active long-running process.
+9. Request approval before a destructive operation.
+10. Reject unauthorized filesystem access.
+11. Connect an Android device and launch a supported application.
+12. Execute an authorized iOS Shortcut.
+13. Resume an interrupted task from a valid checkpoint.
+14. Verify that a completed operation actually produced its expected result.
+15. Verify that remote commands cannot execute without valid device authentication.
 
 ---
 
-## 9. Recommended Implementation Phases
+## 9. Updated Implementation Phases
 
-To avoid over-engineering early, implement the specification in three incremental milestones:
+**Phase 1 – Core AI Hub and Agent Runtime**
 
-1. **Phase 1 — Core Hub MVP (Weeks 1–2):** FastAPI backend, `Ollama`/`llama.cpp` connector, Pydantic AI agent loop with step limits, SQLite session persistence, 2 starter MCP servers (workspace files + web search), HITL approval API, and a minimal CLI/PWA test client.
-2. **Phase 2 — Cross-Platform Mobile & Local RAG (Weeks 3–4):** Flutter (or installable PWA) mobile + desktop client over Tailscale/WireGuard, real-time HITL approval notifications, `sqlite-vec` document ingestion and hybrid RAG search, and model routing (fast vs. heavy model).
-3. **Phase 3 — Offline Mobile Mode & Hardening (Weeks 5–6):** Optional on-device `llama.cpp` mobile fallback (2B–4B GGUF) with task queueing, Dockerized shell sandbox, automated 30-prompt agent evaluation suite, and optional `whisper.cpp` / Piper TTS voice loop.
+- FastAPI backend.
+- Local model integration.
+- Pydantic AI agent execution.
+- SQLite persistence.
+- MCP integration.
+- Task planning and step management.
+- Basic permission manager.
+
+**Phase 2 – Full Desktop Automation**
+
+- Device Runtime.
+- CMD, PowerShell, and Bash execution.
+- Application launching and management.
+- Filesystem operations.
+- Mouse and keyboard automation.
+- Screenshot capture and screen understanding.
+- Browser automation.
+- Execution monitoring and verification.
+
+**Phase 3 – Cross-Platform Client and Remote Control**
+
+- Flutter or PWA client.
+- Device registration and pairing.
+- Encrypted private networking.
+- Remote desktop task execution.
+- Approval notifications.
+- Task history and live progress.
+
+**Phase 4 – Mobile Device Automation**
+
+- Android bridge.
+- ADB integration.
+- Appium and AccessibilityService integration.
+- iOS Shortcuts and App Intents.
+- Device-to-device communication.
+- Supported file-transfer workflows.
+
+**Phase 5 – Advanced Autonomous Capabilities**
+
+- Persistent background tasks.
+- Scheduled workflows.
+- Advanced visual automation.
+- Voice interaction.
+- Long-running task recovery.
+- Agent evaluation and security hardening.
+

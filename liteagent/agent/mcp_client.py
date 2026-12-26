@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, create_model
 
 from liteagent.agent.approvals import ApprovalManager
 from liteagent.config import Settings
+from liteagent.control.permissions import resolve_allowed_path
 from liteagent.db import Database
 from liteagent.schemas import (
     SSEApprovalRequiredEvent,
@@ -196,13 +197,23 @@ class MCPClientManager:
             if not k.startswith("LITEAGENT_API_TOKEN")
         }
         env["LITEAGENT_WORKSPACE_ROOT"] = str(self.settings.workspace_root.resolve())
+        env["LITEAGENT_ALLOWED_ROOTS"] = json.dumps(
+            [str(p) for p in self.settings.resolved_allowed_roots]
+        )
+        env["LITEAGENT_HOST_CONTROL_ENABLED"] = (
+            "true" if self.settings.host_control_enabled else "false"
+        )
+        env["LITEAGENT_BROWSER_HEADLESS"] = (
+            "true" if self.settings.browser_headless else "false"
+        )
+        env["LITEAGENT_DATA_DIR"] = str(self.settings.db_path.parent.resolve())
         env["LITEAGENT_DB_PATH"] = str(self.settings.db_path)
         env["LITEAGENT_EMBEDDING_DIM"] = str(self.settings.embedding_dim)
         env["LITEAGENT_LLM_BASE_URL"] = self.settings.llm_base_url
         env["LITEAGENT_EMBEDDING_MODEL"] = self.settings.embedding_model
         repo_root = str(Path(__file__).resolve().parents[2])
         existing_pp = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = f"{repo_root}:{existing_pp}" if existing_pp else repo_root
+        env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{existing_pp}" if existing_pp else repo_root
         return env
 
     async def initialize(self) -> None:
@@ -218,6 +229,8 @@ class MCPClientManager:
 
         for server_name, cfg in servers.items():
             if not bool(cfg.get("enabled", True)):
+                continue
+            if bool(cfg.get("host_control", False)) and not self.settings.host_control_enabled:
                 continue
 
             raw_cmd = str(cfg.get("command", "python"))
@@ -407,6 +420,14 @@ class MCPClientManager:
                     and "path" in validated_mod
                 ):
                     resolve_safe_path(str(validated_mod["path"]), self.settings.workspace_root)
+                elif self._tool_to_server.get(tool_name) == "pc_control":
+                    for key in ("path", "src", "dst", "root", "cwd"):
+                        if key in validated_mod and validated_mod[key]:
+                            resolve_allowed_path(
+                                str(validated_mod[key]),
+                                self.settings.resolved_allowed_roots,
+                                default_root=self.settings.workspace_root,
+                            )
                 return validated_mod
 
             outcome = await self.approval_manager.request_approval(

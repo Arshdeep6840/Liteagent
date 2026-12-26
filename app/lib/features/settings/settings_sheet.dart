@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/api_client.dart';
 import '../../core/secure_storage.dart';
 import '../automation/jobs_screen.dart';
+import '../device_control/device_control_screen.dart';
 import '../memory/memory_screen.dart';
 import '../offline/model_manager.dart';
 
@@ -142,6 +143,16 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
             icon: const Icon(Icons.schedule_outlined),
             label: const Text('Scheduled Jobs'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => DeviceControlScreen(apiClient: widget.apiClient),
+              ),
+            ),
+            icon: const Icon(Icons.phonelink_setup_outlined),
+            label: const Text('PC & Mobile Control'),
           ),
           const Divider(height: 28),
           Text(

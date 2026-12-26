@@ -38,6 +38,76 @@
       "tool_tiers": {
         "run_shell_command": 2
       }
+    },
+    "pc_control": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_servers/pc_control.py"],
+      "enabled": true,
+      "host_control": true,
+      "tool_tiers": {
+        "run_terminal_command": 2,
+        "get_system_status": 0,
+        "list_processes": 0,
+        "kill_process": 2,
+        "list_windows": 0,
+        "launch_application": 2,
+        "focus_window": 1,
+        "minimize_window": 1,
+        "close_window": 2,
+        "search_files": 0,
+        "find_duplicate_files": 0,
+        "make_directory": 1,
+        "copy_path": 1,
+        "move_path": 1,
+        "rename_path": 1,
+        "delete_path": 2
+      }
+    },
+    "screen_gui": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_servers/screen_gui.py"],
+      "enabled": true,
+      "host_control": true,
+      "tool_tiers": {
+        "get_screen_info": 0,
+        "capture_screenshot": 1,
+        "mouse_action": 2,
+        "keyboard_type": 2,
+        "keyboard_hotkey": 2
+      }
+    },
+    "browser_control": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_servers/browser_control.py"],
+      "enabled": true,
+      "host_control": true,
+      "tool_tiers": {
+        "browser_navigate": 1,
+        "browser_snapshot": 0,
+        "browser_click": 2,
+        "browser_fill": 2,
+        "browser_screenshot": 1,
+        "browser_close": 0
+      }
+    },
+    "mobile_bridge": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_servers/mobile_bridge.py"],
+      "enabled": true,
+      "host_control": true,
+      "tool_tiers": {
+        "mobile_list_adb_devices": 0,
+        "mobile_open_app": 1,
+        "mobile_capture_screenshot": 1,
+        "mobile_tap_or_swipe": 2,
+        "mobile_send_text": 2,
+        "mobile_press_key": 1,
+        "mobile_file_transfer": 2
+      }
     }
   }
 }

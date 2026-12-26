@@ -176,3 +176,13 @@ class ApprovalManager:
             "status": entry.status,
             "tool_name": entry.tool_name,
         }
+
+    async def reject_all_pending(self) -> int:
+        """Immediately reject every in-flight approval (used by Emergency Stop)."""
+        ids = list(self._pending.keys())
+        count = 0
+        for aid in ids:
+            res = await self.resolve(aid, "reject")
+            if res is not None:
+                count += 1
+        return count
