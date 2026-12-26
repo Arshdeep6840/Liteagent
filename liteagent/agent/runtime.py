@@ -104,6 +104,7 @@ class RuntimeDeps:
     step_counter: list[int]
     chunks: list[str]
     unattended: bool = False
+    owner_id: str = "local-owner"
 
 
 class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
@@ -164,6 +165,7 @@ class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
             step=deps.step_counter[0],
             emit_event=deps.event_queue.put,
             unattended=deps.unattended,
+            owner_id=deps.owner_id,
         )
         await deps.db.update_task_run(
             deps.task_run_id,
@@ -300,6 +302,7 @@ class AgentRuntime:
         model_name: str,
         all_tools: Sequence[Any],
         unattended: bool,
+        owner_id: str = "local-owner",
     ) -> AsyncIterator[ServerSentEvent]:
         """Execute WhatsApp contact resolution -> Tier 2 HITL send without LLM rewriting."""
         resolve_ready = any(
@@ -370,6 +373,7 @@ class AgentRuntime:
             step=1,
             emit_event=_emit,
             unattended=unattended,
+            owner_id=owner_id,
         )
         while not emitted.empty():
             yield emitted.get_nowait()
@@ -443,6 +447,7 @@ class AgentRuntime:
                 step=2,
                 emit_event=_emit,
                 unattended=unattended,
+                owner_id=owner_id,
             )
         )
         while not send_task.done():
@@ -535,6 +540,7 @@ class AgentRuntime:
         image_attachments: Sequence[tuple[bytes, str]] | None = None,
         route_stage: str = "default",
         memory_context: Sequence[str] | None = None,
+        owner_id: str = "local-owner",
     ) -> AsyncIterator[ServerSentEvent]:
         """Run the Pydantic AI agent in a background task and yield SSE events."""
         t_start = time.monotonic()
@@ -582,6 +588,7 @@ class AgentRuntime:
                 model_name=model_name,
                 all_tools=all_tools,
                 unattended=unattended,
+                owner_id=owner_id,
             ):
                 yield ev
             return
@@ -711,6 +718,7 @@ class AgentRuntime:
             step_counter=step_counter,
             chunks=chunks,
             unattended=unattended,
+            owner_id=owner_id,
         )
 
         run_error: tuple[str, str] | None = None

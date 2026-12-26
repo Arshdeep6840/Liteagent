@@ -55,6 +55,7 @@ class ApprovalManager:
         timeout_seconds: float | None = None,
         validator: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         on_created: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        extra_meta: dict[str, Any] | None = None,
     ) -> ApprovalOutcome:
         """Log pending request to tool_audit_log & approvals, emit event, and wait."""
         approval_id = str(uuid4())
@@ -99,6 +100,7 @@ class ApprovalManager:
                     "risk_tier": risk_tier,
                     "args": args,
                     "expires_at": expires_at,
+                    **(extra_meta or {}),
                 }
             )
 
@@ -176,6 +178,18 @@ class ApprovalManager:
             "status": entry.status,
             "tool_name": entry.tool_name,
         }
+
+    def list_pending(self) -> list[dict[str, Any]]:
+        """Return metadata for all currently paused tool approvals."""
+        return [
+            {
+                "approval_id": e.approval_id,
+                "tool_name": e.tool_name,
+                "risk_tier": e.risk_tier,
+                "args": e.original_args,
+            }
+            for e in self._pending.values()
+        ]
 
     async def reject_all_pending(self) -> int:
         """Immediately reject every in-flight approval (used by Emergency Stop)."""

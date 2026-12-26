@@ -204,6 +204,7 @@ async def chat_stream(
         image_attachments=image_attachments,
         route_stage=route_stage,
         memory_context=memory_context,
+        owner_id=str(session.get("owner_id") or "local-owner"),
     ):
         yield ev
 

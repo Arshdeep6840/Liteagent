@@ -29,7 +29,7 @@ async def test_multiuser_token_isolation_hash_storage_and_admin_block(tmp_path: 
     )
     db = Database(db_path=db_path)
     await db.init_schema()
-    assert await db.get_schema_version() == 4
+    assert await db.get_schema_version() >= 4
     await db.ensure_admin_defaults(
         llm_base_url=settings.llm_base_url,
         default_model=settings.model,

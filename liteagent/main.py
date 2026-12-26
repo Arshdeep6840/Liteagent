@@ -31,6 +31,7 @@ from liteagent.api import (
     memory,
     metrics,
     models,
+    permissions,
     rag,
     sessions,
     tokens,
@@ -38,6 +39,7 @@ from liteagent.api import (
     voice,
 )
 from liteagent.config import get_settings
+from liteagent.control.permission_manager import PermissionManager
 from liteagent.db import Database
 from liteagent.logging_config import configure_logging
 from liteagent.memory import MemoryStore
@@ -84,12 +86,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db=db,
         default_timeout_seconds=settings.approval_timeout_seconds,
     )
+    permission_manager = PermissionManager(db=db)
     event_bus = SessionEventBus()
     model_router = ModelRouter(settings=settings)
     mcp_client = MCPClientManager(
         settings=settings,
         db=db,
         approval_manager=approval_manager,
+        permission_manager=permission_manager,
     )
     await mcp_client.initialize()
 
@@ -119,6 +123,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.rag_store = rag_store
     app.state.memory_store = memory_store
     app.state.approval_manager = approval_manager
+    app.state.permission_manager = permission_manager
     app.state.event_bus = event_bus
     app.state.model_router = model_router
     app.state.mcp_client = mcp_client
@@ -190,6 +195,7 @@ app.include_router(jobs.router)
 app.include_router(metrics.router)
 app.include_router(models.router)
 app.include_router(control.router)
+app.include_router(permissions.router)
 app.include_router(admin.auth_router)
 app.include_router(admin.router)
 app.include_router(tokens.router)

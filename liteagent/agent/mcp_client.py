@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, create_model
 
 from liteagent.agent.approvals import ApprovalManager
 from liteagent.config import Settings
+from liteagent.control.permission_manager import PermissionManager
 from liteagent.control.permissions import resolve_allowed_path
 from liteagent.db import Database
 from liteagent.schemas import (
@@ -182,10 +183,12 @@ class MCPClientManager:
         settings: Settings,
         db: Database,
         approval_manager: ApprovalManager,
+        permission_manager: PermissionManager | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
         self.approval_manager = approval_manager
+        self.permission_manager = permission_manager or PermissionManager(db)
         self._workers: dict[str, _MCPServerWorker] = {}
         self._tools: dict[str, ToolSpec] = {}
         self._tool_to_server: dict[str, str] = {}
@@ -322,6 +325,7 @@ class MCPClientManager:
         step: int,
         emit_event: Callable[[ServerSentEvent], Awaitable[None]],
         unattended: bool = False,
+        owner_id: str = "local-owner",
     ) -> tuple[str, bool]:
         """Enforce Pydantic validation, 3-tier HITL gate, audit log, and 4000-char cap."""
         spec = self._tools[tool_name]
@@ -375,15 +379,41 @@ class MCPClientManager:
             )
         )
 
-        # In unattended mode, max_tier_auto=0 means ANY Tier >= 1 tool must pause & alert!
-        needs_approval = (
-            spec.risk_tier >= 1
-            if unattended
-            else (
-                spec.risk_tier >= 2
-                or (spec.risk_tier == 1 and self.settings.tier1_require_approval)
-            )
+        # Centralized backend permission enforcement (Emergency Stop -> Disable All ->
+        # Always Reject -> Ask Me -> Always Allow w/ sensitive & unattended safeguards).
+        decision = await self.permission_manager.evaluate(
+            owner_id=owner_id,
+            tool_name=tool_name,
+            server_name=spec.server_name,
+            risk_tier=spec.risk_tier,
+            args=args_dict,
+            unattended=unattended,
         )
+        if decision.action == "reject":
+            msg = f"Permission denied for '{tool_name}': {decision.reason}"
+            await self.db.log_tool_audit(
+                task_run_id=task_run_id,
+                tool_name=tool_name,
+                risk_tier=spec.risk_tier,
+                args_json=json.dumps(args_dict, ensure_ascii=False),
+                approval_status="rejected",
+                output_preview=msg,
+                duration_ms=0,
+            )
+            await emit_event(
+                ServerSentEvent(
+                    event="tool_result",
+                    data=SSEToolResultEvent(
+                        tool_name=tool_name,
+                        ok=False,
+                        output_preview=msg[:300],
+                        duration_ms=0,
+                    ).model_dump(),
+                )
+            )
+            return msg, True
+
+        needs_approval = decision.action == "ask"
         audit_id: str | None = None
         exec_args = args_dict
 
@@ -439,6 +469,15 @@ class MCPClientManager:
                 timeout_seconds=self.settings.approval_timeout_seconds,
                 validator=_validate_modified,
                 on_created=_on_created,
+                extra_meta={
+                    "description": spec.description[:240],
+                    "category": decision.category,
+                    "server_name": spec.server_name,
+                    "target_resource": decision.target_resource,
+                    "consequences": decision.consequences,
+                    "current_mode": decision.effective_mode,
+                    "sensitive_safeguard": decision.sensitive_safeguard,
+                },
             )
             audit_id = outcome.approval_id
             await self.db.update_task_run(task_run_id, status="running", step_count=step)

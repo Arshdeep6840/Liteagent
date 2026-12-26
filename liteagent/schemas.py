@@ -109,6 +109,7 @@ class ApprovalDecisionRequest(BaseModel):
 
     decision: Literal["approve", "reject", "modify"]
     modified_args: dict[str, Any] | None = None
+    remember_mode: Literal["always_allow", "ask_me", "always_reject"] | None = None
 
 
 class ApprovalDecisionResponse(BaseModel):
@@ -152,6 +153,13 @@ class SSEApprovalRequiredEvent(BaseModel):
     risk_tier: int
     args: dict[str, Any]
     expires_at: str
+    description: str = ""
+    category: str = ""
+    server_name: str = ""
+    target_resource: str = ""
+    consequences: str = ""
+    current_mode: str = "ask_me"
+    sensitive_safeguard: bool = False
 
 
 class SSEToolResultEvent(BaseModel):

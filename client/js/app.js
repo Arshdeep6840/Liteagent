@@ -2,6 +2,7 @@
 import { api } from "./api.js";
 import { icon } from "./icons.js";
 import { escapeHtml, renderMarkdown } from "./markdown.js";
+import { createPermissionsPanel } from "./permissions.js";
 
 const STORAGE = {
   token: "liteagent_token",
@@ -135,6 +136,10 @@ const els = {
   controlCloseBtn: $("control-close-btn"),
 
   settingsModal: $("settings-modal"),
+  settingsModalBox: $("settings-modal-box"),
+  settingsTabGeneral: $("settings-tab-general"),
+  settingsTabPermissions: $("settings-tab-permissions"),
+  permPanelRoot: $("perm-panel-root"),
   settingsCloseBtn: $("settings-close-btn"),
   settingsDoneBtn: $("settings-done-btn"),
   themeSegment: $("theme-segment"),
@@ -737,15 +742,16 @@ els.chat.addEventListener("click", (e) => {
   } catch {}
 });
 
-// ==================== HITL APPROVAL (APPROVE / REJECT ONLY, DEDUPED) ====================
+// ==================== HITL APPROVAL (APPROVE ONCE / REJECT / REMEMBER) ====================
 function renderApprovalCard(ev, slot) {
   const id = ev?.approval_id;
   if (!id || state.resolvedApprovals.has(id)) return;
   if (document.querySelector(`[data-approval-id="${CSS.escape(id)}"]`)) return;
 
   const tier = Number(ev.risk_tier ?? 1);
+  const sensitive = Boolean(ev.sensitive_safeguard);
   const card = document.createElement("div");
-  card.className = `approval-card${tier >= 2 ? " tier2" : ""}`;
+  card.className = `approval-card${tier >= 2 || sensitive ? " tier2" : ""}`;
   card.dataset.approvalId = id;
   card.innerHTML = `
     <div class="approval-head">
@@ -753,16 +759,38 @@ function renderApprovalCard(ev, slot) {
         ${icon("shieldAlert")}
         <span>Approval required: <span class="mono">${escapeHtml(ev.tool_name)}</span></span>
         <span class="tier-badge tier-${tier}">T${tier}</span>
+        ${sensitive ? `<span class="perm-safeguard-pill">Sensitive safeguard</span>` : ""}
       </div>
       <span class="approval-timer">05:00</span>
     </div>
+    <div class="approval-detail-grid">
+      ${ev.category ? `<div class="approval-detail-row"><strong>Category:</strong><span>${escapeHtml(ev.category)}${ev.server_name ? ` · <code>${escapeHtml(ev.server_name)}</code>` : ""}</span></div>` : ""}
+      ${ev.target_resource ? `<div class="approval-detail-row"><strong>Target:</strong><span class="mono">${escapeHtml(ev.target_resource)}</span></div>` : ""}
+      ${ev.consequences ? `<div class="approval-detail-row"><strong>Impact:</strong><span>${escapeHtml(ev.consequences)}</span></div>` : ""}
+    </div>
     <pre class="approval-args">${escapeHtml(JSON.stringify(ev.args ?? {}, null, 2))}</pre>
-    <div class="approval-actions">
-      <button type="button" class="btn btn-sm btn-danger" data-d="reject">Reject</button>
-      <button type="button" class="btn btn-sm btn-primary" data-d="approve">Approve</button>
+    <div class="approval-remember-row">
+      <select class="perm-select approval-remember-select" aria-label="Change permission for future runs">
+        <option value="">This time only (Ask again)</option>
+        <option value="always_allow">Remember: Always Allow</option>
+        <option value="ask_me">Remember: Ask Me</option>
+        <option value="always_reject">Remember: Always Reject</option>
+      </select>
+      <div class="approval-actions">
+        <button type="button" class="btn btn-sm btn-danger" data-d="reject">Reject</button>
+        <button type="button" class="btn btn-sm btn-primary" data-d="approve">Approve Once</button>
+      </div>
     </div>`;
 
   const timerEl = card.querySelector(".approval-timer");
+  const rememberEl = card.querySelector(".approval-remember-select");
+  const approveBtn = card.querySelector('[data-d="approve"]');
+  rememberEl.addEventListener("change", () => {
+    approveBtn.textContent = rememberEl.value === "always_allow"
+      ? "Approve & Remember"
+      : "Approve Once";
+  });
+
   const expiresMs = Date.parse(ev.expires_at) || Date.now() + 300000;
   const dismiss = () => {
     const t = state.approvalTimers.get(id);
@@ -781,10 +809,17 @@ function renderApprovalCard(ev, slot) {
   card.querySelectorAll("button[data-d]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const decision = btn.dataset.d;
+      const rememberMode = rememberEl.value || null;
       // Dismiss immediately so it never gets stuck on 404/timeout
       dismiss();
-      api.decideApproval(state.token, id, decision)
-        .then(() => toast(decision === "approve" ? `Approved ${ev.tool_name}` : `Rejected ${ev.tool_name}`, decision === "approve" ? "ok" : "info"))
+      api.decideApproval(state.token, id, decision, rememberMode)
+        .then(() => {
+          const suffix = rememberMode ? ` (saved: ${rememberMode.replace(/_/g, " ")})` : "";
+          toast(
+            (decision === "approve" ? `Approved ${ev.tool_name}` : `Rejected ${ev.tool_name}`) + suffix,
+            decision === "approve" ? "ok" : "info"
+          );
+        })
         .catch((err) => {
           if (err.status !== 404) toast(`Approval error: ${err.message}`, "err");
         });
@@ -1344,7 +1379,27 @@ async function handleResetEmergencyStop() {
 }
 
 // ==================== SETTINGS & TOKEN MODALS ====================
-function openSettings() {
+const permissionsPanel = createPermissionsPanel({
+  root: els.permPanelRoot,
+  getToken: () => state.token,
+  toast,
+  onEmergencyChanged: () => checkHealth(),
+});
+
+function switchSettingsTab(tab) {
+  const isPerm = tab === "permissions";
+  els.settingsModalBox.classList.toggle("modal-wide", isPerm);
+  els.settingsTabGeneral.classList.toggle("hidden", isPerm);
+  els.settingsTabPermissions.classList.toggle("hidden", !isPerm);
+  els.settingsModal.querySelectorAll(".modal-tab").forEach((btn) => {
+    const active = btn.dataset.stab === tab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  if (isPerm) permissionsPanel.load();
+}
+
+function openSettings(tab = "general") {
   closePopovers();
   els.settingsTokenInput.value = state.token;
   els.settingsSysPrompt.value = state.systemPrompt;
@@ -1353,6 +1408,7 @@ function openSettings() {
   els.settingsSteps.value = String(state.maxSteps);
   els.stepsVal.textContent = String(state.maxSteps);
   els.settingsModal.classList.remove("hidden");
+  switchSettingsTab(tab);
   loadSettingsTelemetry();
 }
 
@@ -1526,7 +1582,10 @@ function bindEvents() {
   els.estopBtn.addEventListener("click", handleEmergencyStop);
   els.estopBannerReset.addEventListener("click", handleResetEmergencyStop);
 
-  els.settingsBtn.addEventListener("click", openSettings);
+  els.settingsBtn.addEventListener("click", () => openSettings("general"));
+  els.settingsModal.querySelectorAll(".modal-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchSettingsTab(btn.dataset.stab));
+  });
   els.settingsCloseBtn.addEventListener("click", closeSettings);
   els.settingsDoneBtn.addEventListener("click", closeSettings);
   els.settingsModal.addEventListener("click", (e) => {

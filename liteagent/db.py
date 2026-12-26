@@ -397,12 +397,65 @@ async def _migrate_v4_user_tokens(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_v5_permissions(conn: aiosqlite.Connection) -> None:
+    """Add per-user tool permissions, category defaults, master disable, and audit log."""
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS tool_permissions (
+            owner_id TEXT NOT NULL,
+            tool_name TEXT NOT NULL,
+            mode TEXT NOT NULL CHECK (mode IN ('always_allow', 'ask_me', 'always_reject')),
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (owner_id, tool_name)
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS category_permissions (
+            owner_id TEXT NOT NULL,
+            category TEXT NOT NULL,
+            mode TEXT NOT NULL CHECK (mode IN ('always_allow', 'ask_me', 'always_reject')),
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (owner_id, category)
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_tool_controls (
+            owner_id TEXT PRIMARY KEY,
+            tools_disabled INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS permission_audit_log (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target TEXT NOT NULL,
+            old_mode TEXT,
+            new_mode TEXT,
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_perm_audit_owner_time "
+        "ON permission_audit_log(owner_id, created_at DESC);"
+    )
+
+
 MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
 MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (1, _migrate_v1_baseline),
     (2, _migrate_v2_device_control),
     (3, _migrate_v3_admin),
     (4, _migrate_v4_user_tokens),
+    (5, _migrate_v5_permissions),
 ]
 
 
@@ -2662,3 +2715,168 @@ class Database:
                 )
             ).fetchone()
             return int(row[0]) if row else 0
+
+    # --- Per-User Tool Permissions & Approval Audit (v5) ---
+
+    async def get_tool_permissions(self, owner_id: str) -> dict[str, str]:
+        """Return explicit tool_name -> mode overrides for one owner."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT tool_name, mode FROM tool_permissions WHERE owner_id = ?;",
+                    (owner_id,),
+                )
+            ).fetchall()
+            return {str(r[0]): str(r[1]) for r in rows}
+
+    async def set_tool_permission(self, owner_id: str, tool_name: str, mode: str) -> None:
+        """Persist an explicit per-user tool permission override."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO tool_permissions (owner_id, tool_name, mode, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(owner_id, tool_name) DO UPDATE SET
+                    mode = excluded.mode,
+                    updated_at = excluded.updated_at;
+                """,
+                (owner_id, tool_name, mode, now),
+            )
+            await conn.commit()
+
+    async def delete_tool_permission(self, owner_id: str, tool_name: str) -> None:
+        """Remove an explicit per-tool override so category/default applies."""
+        async with self.connect() as conn:
+            await conn.execute(
+                "DELETE FROM tool_permissions WHERE owner_id = ? AND tool_name = ?;",
+                (owner_id, tool_name),
+            )
+            await conn.commit()
+
+    async def get_category_permissions(self, owner_id: str) -> dict[str, str]:
+        """Return category -> default mode mappings for one owner."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT category, mode FROM category_permissions WHERE owner_id = ?;",
+                    (owner_id,),
+                )
+            ).fetchall()
+            return {str(r[0]): str(r[1]) for r in rows}
+
+    async def set_category_permission(self, owner_id: str, category: str, mode: str) -> None:
+        """Persist a category-level default (does not touch individual tool overrides)."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO category_permissions (owner_id, category, mode, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(owner_id, category) DO UPDATE SET
+                    mode = excluded.mode,
+                    updated_at = excluded.updated_at;
+                """,
+                (owner_id, category, mode, now),
+            )
+            await conn.commit()
+
+    async def reset_user_permissions(self, owner_id: str) -> None:
+        """Clear all explicit tool and category overrides for one owner."""
+        async with self.connect() as conn:
+            await conn.execute("DELETE FROM tool_permissions WHERE owner_id = ?;", (owner_id,))
+            await conn.execute(
+                "DELETE FROM category_permissions WHERE owner_id = ?;", (owner_id,)
+            )
+            await conn.commit()
+
+    async def get_user_tools_disabled(self, owner_id: str) -> bool:
+        """Check whether this user disabled all tool execution."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT tools_disabled FROM user_tool_controls WHERE owner_id = ?;",
+                    (owner_id,),
+                )
+            ).fetchone()
+            return bool(row[0]) if row else False
+
+    async def set_user_tools_disabled(self, owner_id: str, disabled: bool) -> None:
+        """Toggle master tool execution disable switch for one owner."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO user_tool_controls (owner_id, tools_disabled, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET
+                    tools_disabled = excluded.tools_disabled,
+                    updated_at = excluded.updated_at;
+                """,
+                (owner_id, 1 if disabled else 0, now),
+            )
+            await conn.commit()
+
+    async def log_permission_change(
+        self,
+        *,
+        owner_id: str,
+        action: str,
+        target: str,
+        old_mode: str | None = None,
+        new_mode: str | None = None,
+    ) -> str:
+        """Record a permission configuration change in permission_audit_log."""
+        entry_id = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO permission_audit_log (
+                    id, owner_id, action, target, old_mode, new_mode, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+                """,
+                (entry_id, owner_id, action, target, old_mode, new_mode, now),
+            )
+            await conn.commit()
+        return entry_id
+
+    async def list_permission_audit_log(
+        self,
+        owner_id: str,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """List recent permission changes for one owner."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT id, owner_id, action, target, old_mode, new_mode, created_at
+                    FROM permission_audit_log
+                    WHERE owner_id = ?
+                    ORDER BY created_at DESC
+                    LIMIT ?;
+                    """,
+                    (owner_id, limit),
+                )
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    async def get_last_tool_execution_times(self, owner_id: str) -> dict[str, str]:
+        """Return tool_name -> most recent execution timestamp scoped to owner sessions."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT a.tool_name, MAX(a.created_at) AS last_used
+                    FROM tool_audit_log a
+                    JOIN task_runs t ON t.id = a.task_run_id
+                    JOIN sessions s ON s.id = t.session_id
+                    WHERE s.owner_id = ?
+                    GROUP BY a.tool_name;
+                    """,
+                    (owner_id,),
+                )
+            ).fetchall()
+            return {str(r[0]): str(r[1]) for r in rows if r[1]}

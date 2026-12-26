@@ -92,11 +92,59 @@ export const api = {
       token,
     }),
 
-  decideApproval: (token, approvalId, decision) =>
+  decideApproval: (token, approvalId, decision, rememberMode = null) =>
     request(`/api/v1/approvals/${encodeURIComponent(approvalId)}`, {
       method: "POST",
       token,
-      body: { decision },
+      body: {
+        decision,
+        ...(rememberMode ? { remember_mode: rememberMode } : {}),
+      },
+    }),
+
+  listPermissions: (token) => request("/api/v1/permissions", { token }),
+
+  setToolPermission: (token, toolName, mode) =>
+    request(`/api/v1/permissions/tools/${encodeURIComponent(toolName)}`, {
+      method: "PUT",
+      token,
+      body: { mode },
+    }),
+
+  setCategoryPermission: (token, category, mode) =>
+    request(`/api/v1/permissions/categories/${encodeURIComponent(category)}`, {
+      method: "PUT",
+      token,
+      body: { mode },
+    }),
+
+  bulkPermissions: (token, action) =>
+    request("/api/v1/permissions/bulk", {
+      method: "POST",
+      token,
+      body: { action },
+    }),
+
+  setDisableAllTools: (token, disabled) =>
+    request("/api/v1/permissions/disable-all", {
+      method: "PUT",
+      token,
+      body: { disabled },
+    }),
+
+  permissionAudit: (token, limit = 30) =>
+    request(`/api/v1/permissions/audit?limit=${limit}`, { token }),
+
+  activeOperations: (token) => request("/api/v1/permissions/active", { token }),
+
+  exportPermissions: (token) =>
+    request("/api/v1/permissions/export", { method: "POST", token }),
+
+  importPermissions: (token, bundle) =>
+    request("/api/v1/permissions/import", {
+      method: "POST",
+      token,
+      body: bundle,
     }),
 
   cancelTask: (token, taskRunId) =>
