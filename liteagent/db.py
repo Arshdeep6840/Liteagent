@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
+import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -284,10 +286,123 @@ async def _migrate_v2_device_control(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_v3_admin(conn: aiosqlite.Connection) -> None:
+    """Add admin RBAC users, provider/model configs, and admin_audit_logs tables."""
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS admin_users (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE,
+            display_name TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('super_admin', 'admin', 'support', 'user')),
+            status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'suspended')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS provider_configurations (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            provider_type TEXT NOT NULL CHECK(
+                provider_type IN (
+                    'ollama', 'openai_compat', 'llama_server', 'groq', 'gemini', 'anthropic'
+                )
+            ),
+            base_url TEXT NOT NULL,
+            api_key_masked TEXT NOT NULL DEFAULT '',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            priority INTEGER NOT NULL DEFAULT 10,
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS model_configurations (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            provider_id TEXT REFERENCES provider_configurations(id) ON DELETE SET NULL,
+            task_role TEXT NOT NULL DEFAULT 'general' CHECK(
+                task_role IN (
+                    'general', 'coding', 'reasoning', 'summarization',
+                    'tool_execution', 'vision', 'embedding'
+                )
+            ),
+            enabled INTEGER NOT NULL DEFAULT 1,
+            is_default INTEGER NOT NULL DEFAULT 0,
+            fallback_model TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS admin_audit_logs (
+            id TEXT PRIMARY KEY,
+            admin_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            resource_type TEXT NOT NULL,
+            resource_id TEXT NOT NULL DEFAULT '',
+            result TEXT NOT NULL CHECK(result IN ('ok', 'denied', 'error')),
+            request_id TEXT NOT NULL DEFAULT '',
+            details_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_admin_audit_created
+        ON admin_audit_logs(created_at DESC);
+        """
+    )
+
+
+async def _migrate_v4_user_tokens(conn: aiosqlite.Connection) -> None:
+    """Add per-user hashed token table and sessions.owner_id for multi-user isolation."""
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_tokens (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL UNIQUE,
+            token_prefix TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
+            revoked INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            last_used_at TEXT
+        );
+        """
+    )
+    cols = {
+        r[1]
+        for r in await (await conn.execute("PRAGMA table_info(sessions);")).fetchall()
+    }
+    if "owner_id" not in cols:
+        await conn.execute(
+            "ALTER TABLE sessions ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local-owner';"
+        )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_sessions_owner
+        ON sessions(owner_id, updated_at DESC);
+        """
+    )
+
+
 MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
 MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (1, _migrate_v1_baseline),
     (2, _migrate_v2_device_control),
+    (3, _migrate_v3_admin),
+    (4, _migrate_v4_user_tokens),
 ]
 
 
@@ -372,51 +487,91 @@ class Database:
         """Alias for initialize() enabling WAL mode and creating idempotent tables."""
         return await self.initialize()
 
-    async def create_session(self, title: str, active_model: str) -> dict[str, Any]:
-        """Create and return a new session row."""
+    async def create_session(
+        self,
+        title: str,
+        active_model: str,
+        owner_id: str = "local-owner",
+    ) -> dict[str, Any]:
+        """Create and return a new session row scoped to owner_id."""
         session_id = str(uuid4())
         now = utc_now_iso()
         async with self.connect() as conn:
             await conn.execute(
                 """
-                INSERT INTO sessions (id, title, active_model, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?);
+                INSERT INTO sessions (id, title, active_model, owner_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?);
                 """,
-                (session_id, title, active_model, now, now),
+                (session_id, title, active_model, owner_id, now, now),
             )
             await conn.commit()
         return {
             "id": session_id,
             "title": title,
             "active_model": active_model,
+            "owner_id": owner_id,
             "created_at": now,
             "updated_at": now,
         }
 
-    async def list_sessions(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
+    async def list_sessions(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        owner_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         """List conversation sessions ordered by most recent update."""
         async with self.connect() as conn:
-            cursor = await conn.execute(
-                "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ? OFFSET ?;",
-                (limit, offset),
-            )
+            if owner_id is not None:
+                cursor = await conn.execute(
+                    "SELECT * FROM sessions WHERE owner_id = ? "
+                    "ORDER BY updated_at DESC LIMIT ? OFFSET ?;",
+                    (owner_id, limit, offset),
+                )
+            else:
+                cursor = await conn.execute(
+                    "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ? OFFSET ?;",
+                    (limit, offset),
+                )
             return [dict(r) for r in await cursor.fetchall()]
 
-    async def get_session(self, session_id: str) -> dict[str, Any] | None:
-        """Fetch a single session by ID."""
+    async def get_session(
+        self,
+        session_id: str,
+        owner_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Fetch a single session by ID (optionally scoped to owner_id)."""
         async with self.connect() as conn:
-            row = await (
-                await conn.execute("SELECT * FROM sessions WHERE id = ?;", (session_id,))
-            ).fetchone()
+            if owner_id is not None:
+                row = await (
+                    await conn.execute(
+                        "SELECT * FROM sessions WHERE id = ? AND owner_id = ?;",
+                        (session_id, owner_id),
+                    )
+                ).fetchone()
+            else:
+                row = await (
+                    await conn.execute("SELECT * FROM sessions WHERE id = ?;", (session_id,))
+                ).fetchone()
             return dict(row) if row else None
 
-    async def delete_session(self, session_id: str) -> bool:
+    async def delete_session(
+        self,
+        session_id: str,
+        owner_id: str | None = None,
+    ) -> bool:
         """Delete a session and cascade to messages, task_runs, and tool_audit_log."""
         async with self.connect() as conn:
-            cursor = await conn.execute(
-                "DELETE FROM sessions WHERE id = ?;",
-                (session_id,),
-            )
+            if owner_id is not None:
+                cursor = await conn.execute(
+                    "DELETE FROM sessions WHERE id = ? AND owner_id = ?;",
+                    (session_id, owner_id),
+                )
+            else:
+                cursor = await conn.execute(
+                    "DELETE FROM sessions WHERE id = ?;",
+                    (session_id,),
+                )
             await conn.commit()
             return cursor.rowcount > 0
 
@@ -1691,3 +1846,782 @@ class Database:
             )
             await conn.commit()
             return cur.rowcount
+
+    # --- Admin Dashboard (RBAC users, providers, models, audit, analytics) ---
+
+    async def ensure_admin_defaults(
+        self,
+        *,
+        llm_base_url: str,
+        default_model: str,
+        embedding_model: str,
+    ) -> None:
+        """Idempotently seed local owner account, active Ollama provider, and default models."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            row = await (await conn.execute("SELECT COUNT(*) FROM admin_users;")).fetchone()
+            if int(row[0]) == 0:
+                await conn.execute(
+                    """
+                    INSERT OR IGNORE INTO admin_users (
+                        id, username, display_name, role, status, notes, created_at, last_seen_at
+                    ) VALUES (?, ?, ?, 'super_admin', 'active', ?, ?, ?);
+                    """,
+                    (
+                        "local-owner",
+                        "owner",
+                        "Local Owner",
+                        "Primary LiteAgent administrator",
+                        now,
+                        now,
+                    ),
+                )
+            p_row = await (
+                await conn.execute(
+                    "SELECT id FROM provider_configurations WHERE name = 'local-ollama';"
+                )
+            ).fetchone()
+            if p_row is None:
+                pid = "provider-local-ollama"
+                await conn.execute(
+                    """
+                    INSERT OR IGNORE INTO provider_configurations (
+                        id, name, provider_type, base_url, api_key_masked,
+                        enabled, priority, notes, created_at, updated_at
+                    ) VALUES (
+                        ?, 'local-ollama', 'ollama', ?, '', 1, 1, 'Configured via .env', ?, ?
+                    );
+                    """,
+                    (pid, llm_base_url, now, now),
+                )
+            else:
+                pid = str(p_row[0])
+
+            await conn.execute(
+                """
+                INSERT OR IGNORE INTO model_configurations (
+                    id, name, provider_id, task_role, enabled, is_default,
+                    fallback_model, created_at, updated_at
+                ) VALUES (?, ?, ?, 'general', 1, 1, NULL, ?, ?);
+                """,
+                ("model-default-chat", default_model, pid, now, now),
+            )
+            if embedding_model and embedding_model != default_model:
+                await conn.execute(
+                    """
+                    INSERT OR IGNORE INTO model_configurations (
+                        id, name, provider_id, task_role, enabled, is_default,
+                        fallback_model, created_at, updated_at
+                    ) VALUES (?, ?, ?, 'embedding', 1, 0, NULL, ?, ?);
+                    """,
+                    ("model-default-embed", embedding_model, pid, now, now),
+                )
+            await conn.commit()
+
+    async def list_admin_users(
+        self,
+        *,
+        search: str | None = None,
+        role: str | None = None,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if search:
+            clauses.append("(LOWER(username) LIKE ? OR LOWER(display_name) LIKE ?)")
+            like = f"%{search.strip().lower()}%"
+            params.extend([like, like])
+        if role:
+            clauses.append("role = ?")
+            params.append(role)
+        if status:
+            clauses.append("status = ?")
+            params.append(status)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    f"""
+                    SELECT id, username, display_name, role, status, notes, created_at, last_seen_at
+                    FROM admin_users
+                    {where_sql}
+                    ORDER BY created_at ASC;
+                    """,
+                    tuple(params),
+                )
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    async def create_admin_user(
+        self,
+        *,
+        username: str,
+        display_name: str,
+        role: str,
+        status: str = "active",
+        notes: str = "",
+    ) -> dict[str, Any]:
+        uid = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO admin_users (
+                    id, username, display_name, role, status, notes, created_at, last_seen_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    uid,
+                    username.strip().lower(),
+                    display_name.strip(),
+                    role,
+                    status,
+                    notes,
+                    now,
+                    now,
+                ),
+            )
+            await conn.commit()
+        return {
+            "id": uid,
+            "username": username.strip().lower(),
+            "display_name": display_name.strip(),
+            "role": role,
+            "status": status,
+            "notes": notes,
+            "created_at": now,
+            "last_seen_at": now,
+        }
+
+    async def update_admin_user(
+        self,
+        user_id: str,
+        *,
+        display_name: str | None = None,
+        role: str | None = None,
+        status: str | None = None,
+        notes: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        sets: list[str] = ["last_seen_at = ?"]
+        params: list[Any] = [now]
+        if display_name is not None:
+            sets.append("display_name = ?")
+            params.append(display_name.strip())
+        if role is not None:
+            sets.append("role = ?")
+            params.append(role)
+        if status is not None:
+            sets.append("status = ?")
+            params.append(status)
+        if notes is not None:
+            sets.append("notes = ?")
+            params.append(notes)
+        params.append(user_id)
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                f"UPDATE admin_users SET {', '.join(sets)} WHERE id = ?;",
+                tuple(params),
+            )
+            await conn.commit()
+            if cur.rowcount == 0:
+                return None
+            row = await (
+                await conn.execute(
+                    "SELECT id, username, display_name, role, status, notes, "
+                    "created_at, last_seen_at FROM admin_users WHERE id = ?;",
+                    (user_id,),
+                )
+            ).fetchone()
+        return dict(row) if row else None
+
+    async def delete_admin_user(self, user_id: str) -> bool:
+        async with self.connect() as conn:
+            cur = await conn.execute("DELETE FROM admin_users WHERE id = ?;", (user_id,))
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def list_providers(self) -> list[dict[str, Any]]:
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT id, name, provider_type, base_url, api_key_masked,
+                           enabled, priority, notes, created_at, updated_at
+                    FROM provider_configurations
+                    ORDER BY priority ASC, name ASC;
+                    """
+                )
+            ).fetchall()
+        return [{**dict(r), "enabled": bool(r["enabled"])} for r in rows]
+
+    async def get_provider(self, provider_id: str) -> dict[str, Any] | None:
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT id, name, provider_type, base_url, api_key_masked,
+                           enabled, priority, notes, created_at, updated_at
+                    FROM provider_configurations WHERE id = ?;
+                    """,
+                    (provider_id,),
+                )
+            ).fetchone()
+        return {**dict(row), "enabled": bool(row["enabled"])} if row else None
+
+    async def create_provider(
+        self,
+        *,
+        name: str,
+        provider_type: str,
+        base_url: str,
+        api_key_masked: str = "",
+        enabled: bool = True,
+        priority: int = 10,
+        notes: str = "",
+    ) -> dict[str, Any]:
+        pid = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO provider_configurations (
+                    id, name, provider_type, base_url, api_key_masked,
+                    enabled, priority, notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    pid,
+                    name.strip(),
+                    provider_type,
+                    base_url.strip(),
+                    api_key_masked,
+                    1 if enabled else 0,
+                    priority,
+                    notes,
+                    now,
+                    now,
+                ),
+            )
+            await conn.commit()
+        return {
+            "id": pid,
+            "name": name.strip(),
+            "provider_type": provider_type,
+            "base_url": base_url.strip(),
+            "api_key_masked": api_key_masked,
+            "enabled": enabled,
+            "priority": priority,
+            "notes": notes,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    async def update_provider(
+        self,
+        provider_id: str,
+        *,
+        base_url: str | None = None,
+        api_key_masked: str | None = None,
+        enabled: bool | None = None,
+        priority: int | None = None,
+        notes: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        sets = ["updated_at = ?"]
+        params: list[Any] = [now]
+        if base_url is not None:
+            sets.append("base_url = ?")
+            params.append(base_url.strip())
+        if api_key_masked is not None:
+            sets.append("api_key_masked = ?")
+            params.append(api_key_masked)
+        if enabled is not None:
+            sets.append("enabled = ?")
+            params.append(1 if enabled else 0)
+        if priority is not None:
+            sets.append("priority = ?")
+            params.append(priority)
+        if notes is not None:
+            sets.append("notes = ?")
+            params.append(notes)
+        params.append(provider_id)
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                f"UPDATE provider_configurations SET {', '.join(sets)} WHERE id = ?;",
+                tuple(params),
+            )
+            await conn.commit()
+            if cur.rowcount == 0:
+                return None
+        return await self.get_provider(provider_id)
+
+    async def delete_provider(self, provider_id: str) -> bool:
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                "DELETE FROM provider_configurations WHERE id = ?;",
+                (provider_id,),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def list_model_configs(self) -> list[dict[str, Any]]:
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT m.id, m.name, m.provider_id, p.name AS provider_name,
+                           m.task_role, m.enabled, m.is_default, m.fallback_model,
+                           m.created_at, m.updated_at
+                    FROM model_configurations m
+                    LEFT JOIN provider_configurations p ON p.id = m.provider_id
+                    ORDER BY m.is_default DESC, m.task_role ASC, m.name ASC;
+                    """
+                )
+            ).fetchall()
+        return [
+            {
+                **dict(r),
+                "enabled": bool(r["enabled"]),
+                "is_default": bool(r["is_default"]),
+            }
+            for r in rows
+        ]
+
+    async def create_model_config(
+        self,
+        *,
+        name: str,
+        provider_id: str | None = None,
+        task_role: str = "general",
+        enabled: bool = True,
+        is_default: bool = False,
+        fallback_model: str | None = None,
+    ) -> dict[str, Any]:
+        mid = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            if is_default:
+                await conn.execute(
+                    "UPDATE model_configurations SET is_default = 0 WHERE task_role = ?;",
+                    (task_role,),
+                )
+            await conn.execute(
+                """
+                INSERT INTO model_configurations (
+                    id, name, provider_id, task_role, enabled, is_default,
+                    fallback_model, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    mid,
+                    name.strip(),
+                    provider_id,
+                    task_role,
+                    1 if enabled else 0,
+                    1 if is_default else 0,
+                    fallback_model,
+                    now,
+                    now,
+                ),
+            )
+            await conn.commit()
+        return {
+            "id": mid,
+            "name": name.strip(),
+            "provider_id": provider_id,
+            "task_role": task_role,
+            "enabled": enabled,
+            "is_default": is_default,
+            "fallback_model": fallback_model,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    async def update_model_config(
+        self,
+        model_id: str,
+        *,
+        task_role: str | None = None,
+        enabled: bool | None = None,
+        is_default: bool | None = None,
+        fallback_model: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            existing = await (
+                await conn.execute(
+                    "SELECT id, task_role FROM model_configurations WHERE id = ?;",
+                    (model_id,),
+                )
+            ).fetchone()
+            if existing is None:
+                return None
+            target_role = task_role or str(existing["task_role"])
+            if is_default:
+                await conn.execute(
+                    "UPDATE model_configurations SET is_default = 0 WHERE task_role = ?;",
+                    (target_role,),
+                )
+            sets = ["updated_at = ?"]
+            params: list[Any] = [now]
+            if task_role is not None:
+                sets.append("task_role = ?")
+                params.append(task_role)
+            if enabled is not None:
+                sets.append("enabled = ?")
+                params.append(1 if enabled else 0)
+            if is_default is not None:
+                sets.append("is_default = ?")
+                params.append(1 if is_default else 0)
+            if fallback_model is not None:
+                sets.append("fallback_model = ?")
+                params.append(fallback_model or None)
+            params.append(model_id)
+            await conn.execute(
+                f"UPDATE model_configurations SET {', '.join(sets)} WHERE id = ?;",
+                tuple(params),
+            )
+            await conn.commit()
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT m.id, m.name, m.provider_id, p.name AS provider_name,
+                           m.task_role, m.enabled, m.is_default, m.fallback_model,
+                           m.created_at, m.updated_at
+                    FROM model_configurations m
+                    LEFT JOIN provider_configurations p ON p.id = m.provider_id
+                    WHERE m.id = ?;
+                    """,
+                    (model_id,),
+                )
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            **dict(row),
+            "enabled": bool(row["enabled"]),
+            "is_default": bool(row["is_default"]),
+        }
+
+    async def delete_model_config(self, model_id: str) -> bool:
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                "DELETE FROM model_configurations WHERE id = ?;",
+                (model_id,),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def log_admin_audit(
+        self,
+        *,
+        admin_id: str,
+        action: str,
+        resource_type: str,
+        resource_id: str = "",
+        result: str = "ok",
+        request_id: str = "",
+        details: dict[str, Any] | None = None,
+    ) -> str:
+        aid = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO admin_audit_logs (
+                    id, admin_id, action, resource_type, resource_id,
+                    result, request_id, details_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    aid,
+                    admin_id,
+                    action,
+                    resource_type,
+                    resource_id,
+                    result,
+                    request_id,
+                    json.dumps(details or {}, ensure_ascii=False),
+                    now,
+                ),
+            )
+            await conn.commit()
+        return aid
+
+    async def list_admin_audit_logs(
+        self,
+        *,
+        limit: int = 100,
+        search: str | None = None,
+        result_filter: str | None = None,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if search:
+            like = f"%{search.strip().lower()}%"
+            clauses.append(
+                "(LOWER(action) LIKE ? OR LOWER(resource_type) LIKE ? OR LOWER(admin_id) LIKE ?)"
+            )
+            params.extend([like, like, like])
+        if result_filter:
+            clauses.append("result = ?")
+            params.append(result_filter)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, min(limit, 500)))
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    f"""
+                    SELECT id, admin_id, action, resource_type, resource_id,
+                           result, request_id, details_json, created_at
+                    FROM admin_audit_logs
+                    {where_sql}
+                    ORDER BY created_at DESC
+                    LIMIT ?;
+                    """,
+                    tuple(params),
+                )
+            ).fetchall()
+        items: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["details"] = json.loads(d.pop("details_json") or "{}")
+            items.append(d)
+        return items
+
+    async def get_admin_analytics(self, days: int = 7) -> dict[str, Any]:
+        """Compute real aggregated SQLite analytics (no private prompt/message text)."""
+        cutoff = datetime.now(UTC).timestamp() - (max(1, min(days, 365)) * 86400)
+        cutoff_iso = datetime.fromtimestamp(cutoff, tz=UTC).isoformat()
+        async with self.connect() as conn:
+            users_total = int(
+                (await (await conn.execute("SELECT COUNT(*) FROM admin_users;")).fetchone())[0]
+            )
+            users_active = int(
+                (
+                    await (
+                        await conn.execute(
+                            "SELECT COUNT(*) FROM admin_users WHERE status = 'active';"
+                        )
+                    ).fetchone()
+                )[0]
+            )
+            sessions_total = int(
+                (await (await conn.execute("SELECT COUNT(*) FROM sessions;")).fetchone())[0]
+            )
+            tokens_total = int(
+                (
+                    await (
+                        await conn.execute(
+                            "SELECT COALESCE(SUM(token_count), 0) FROM messages "
+                            "WHERE created_at >= ?;",
+                            (cutoff_iso,),
+                        )
+                    ).fetchone()
+                )[0]
+            )
+            run_rows = await (
+                await conn.execute(
+                    """
+                    SELECT status, started_at, step_count
+                    FROM task_runs
+                    WHERE started_at >= ?
+                    ORDER BY started_at ASC;
+                    """,
+                    (cutoff_iso,),
+                )
+            ).fetchall()
+            metric_rows = await (
+                await conn.execute(
+                    """
+                    SELECT model, route_stage, ttft_ms, total_ms, step_count, first_attempt_valid
+                    FROM run_metrics
+                    WHERE created_at >= ?
+                    ORDER BY created_at ASC;
+                    """,
+                    (cutoff_iso,),
+                )
+            ).fetchall()
+            tool_rows = await (
+                await conn.execute(
+                    """
+                    SELECT tool_name, risk_tier, approval_status, duration_ms
+                    FROM tool_audit_log
+                    WHERE created_at >= ?;
+                    """,
+                    (cutoff_iso,),
+                )
+            ).fetchall()
+
+        total_requests = len(run_rows)
+        failed_requests = sum(1 for r in run_rows if r["status"] == "failed")
+        daily_requests: dict[str, int] = {}
+        for r in run_rows:
+            day = str(r["started_at"])[:10]
+            daily_requests[day] = daily_requests.get(day, 0) + 1
+
+        model_dist: dict[str, int] = {}
+        ttfts: list[float] = []
+        totals: list[float] = []
+        for m in metric_rows:
+            mdl = str(m["model"] or "unknown")
+            model_dist[mdl] = model_dist.get(mdl, 0) + 1
+            if m["ttft_ms"] is not None:
+                ttfts.append(float(m["ttft_ms"]))
+            totals.append(float(m["total_ms"]))
+
+        ttfts.sort()
+        totals.sort()
+
+        def _pct(vals: list[float], p: float) -> float | None:
+            if not vals:
+                return None
+            idx = min(len(vals) - 1, max(0, int(p * (len(vals) - 1))))
+            return round(vals[idx], 2)
+
+        tool_counts: dict[str, int] = {}
+        tool_latencies: list[int] = []
+        for t in tool_rows:
+            tn = str(t["tool_name"])
+            tool_counts[tn] = tool_counts.get(tn, 0) + 1
+            if t["duration_ms"] is not None:
+                tool_latencies.append(int(t["duration_ms"]))
+
+        return {
+            "window_days": days,
+            "users_total": users_total,
+            "users_active": users_active,
+            "sessions_total": sessions_total,
+            "total_requests": total_requests,
+            "failed_requests": failed_requests,
+            "error_rate": round(failed_requests / total_requests, 4) if total_requests else 0.0,
+            "tokens_consumed": tokens_total,
+            "tool_executions": len(tool_rows),
+            "avg_tool_ms": (
+                round(sum(tool_latencies) / len(tool_latencies), 2) if tool_latencies else 0.0
+            ),
+            "daily_requests": [
+                {"date": k, "count": v} for k, v in sorted(daily_requests.items())
+            ],
+            "model_distribution": model_dist,
+            "top_tools": sorted(
+                [{"tool_name": k, "count": v} for k, v in tool_counts.items()],
+                key=lambda item: int(item["count"]),
+                reverse=True,
+            )[:12],
+            "latency": {
+                "avg_ttft_ms": round(sum(ttfts) / len(ttfts), 2) if ttfts else None,
+                "p50_ms": _pct(totals, 0.50),
+                "p95_ms": _pct(totals, 0.95),
+                "p99_ms": _pct(totals, 0.99),
+                "avg_total_ms": round(sum(totals) / len(totals), 2) if totals else None,
+            },
+        }
+
+    async def list_recent_task_runs(self, limit: int = 25) -> list[dict[str, Any]]:
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT id, session_id, status, step_count, started_at, completed_at
+                    FROM task_runs
+                    ORDER BY started_at DESC
+                    LIMIT ?;
+                    """,
+                    (max(1, min(limit, 100)),),
+                )
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- Per-User Personal API Tokens (hash-only storage) ---
+
+    async def create_user_token(self, *, label: str = "") -> dict[str, Any]:
+        """Create a new isolated 'user' account + hashed token, returning raw token ONCE."""
+        user_id = str(uuid4())
+        token_id = str(uuid4())
+        short_id = user_id.replace("-", "")[:8]
+        username = f"user_{short_id}"
+        display_name = label.strip()[:80] or f"User {short_id}"
+        raw_token = f"la_{secrets.token_urlsafe(32)}"
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        token_prefix = f"{raw_token[:10]}…"
+        now = utc_now_iso()
+
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO admin_users (
+                    id, username, display_name, role, status, notes, created_at, last_seen_at
+                ) VALUES (?, ?, ?, 'user', 'active', 'Self-generated token', ?, ?);
+                """,
+                (user_id, username, display_name, now, now),
+            )
+            await conn.execute(
+                """
+                INSERT INTO user_tokens (
+                    id, user_id, token_hash, token_prefix, label, revoked, created_at, last_used_at
+                ) VALUES (?, ?, ?, ?, ?, 0, ?, ?);
+                """,
+                (token_id, user_id, token_hash, token_prefix, display_name, now, now),
+            )
+            await conn.commit()
+
+        return {
+            "token": raw_token,
+            "token_id": token_id,
+            "token_prefix": token_prefix,
+            "user_id": user_id,
+            "username": username,
+            "label": display_name,
+            "created_at": now,
+        }
+
+    async def lookup_user_token(self, token_hash: str) -> dict[str, Any] | None:
+        """Resolve an active non-revoked personal token hash to its user record."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT t.id AS token_id, t.user_id, t.token_hash, t.token_prefix,
+                           t.label, t.revoked, u.role, u.status
+                    FROM user_tokens t
+                    JOIN admin_users u ON u.id = t.user_id
+                    WHERE t.token_hash = ? AND t.revoked = 0 AND u.status = 'active';
+                    """,
+                    (token_hash,),
+                )
+            ).fetchone()
+            if row is None:
+                return None
+            await conn.execute(
+                "UPDATE user_tokens SET last_used_at = ? WHERE id = ?;",
+                (now, str(row["token_id"])),
+            )
+            await conn.execute(
+                "UPDATE admin_users SET last_seen_at = ? WHERE id = ?;",
+                (now, str(row["user_id"])),
+            )
+            await conn.commit()
+            return dict(row)
+
+    async def revoke_user_token(self, token_hash: str) -> bool:
+        """Revoke a personal user token by its SHA-256 hash."""
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                "UPDATE user_tokens SET revoked = 1 WHERE token_hash = ? AND revoked = 0;",
+                (token_hash,),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def count_sessions_for_owner(self, owner_id: str) -> int:
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT COUNT(*) FROM sessions WHERE owner_id = ?;",
+                    (owner_id,),
+                )
+            ).fetchone()
+            return int(row[0]) if row else 0

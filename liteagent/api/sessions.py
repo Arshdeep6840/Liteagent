@@ -14,23 +14,27 @@ from liteagent.schemas import (
     SessionResponse,
     ToolTraceResponse,
 )
-from liteagent.security import verify_bearer_token
+from liteagent.security import AuthPrincipal, get_current_principal
 
 router = APIRouter(
     prefix="/api/v1",
     tags=["sessions"],
-    dependencies=[Depends(verify_bearer_token)],
 )
 
 
 @router.get("/sessions", response_model=list[SessionResponse])
 async def list_sessions(
     request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[SessionResponse]:
-    """List conversation sessions ordered by most recent update."""
-    rows = await request.app.state.db.list_sessions(limit=limit, offset=offset)
+    """List conversation sessions owned by the caller's token."""
+    rows = await request.app.state.db.list_sessions(
+        limit=limit,
+        offset=offset,
+        owner_id=principal.user_id,
+    )
     return [SessionResponse(**r) for r in rows]
 
 
@@ -39,10 +43,15 @@ async def create_session(
     body: SessionCreate,
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
 ) -> SessionResponse:
-    """Create a new conversation session."""
+    """Create a new conversation session owned by the caller's token."""
     model = body.active_model or settings.model
-    row = await request.app.state.db.create_session(title=body.title, active_model=model)
+    row = await request.app.state.db.create_session(
+        title=body.title,
+        active_model=model,
+        owner_id=principal.user_id,
+    )
     return SessionResponse(**row)
 
 
@@ -50,12 +59,13 @@ async def create_session(
 async def list_session_messages(
     session_id: str,
     request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SessionMessagesResponse:
-    """Retrieve paginated message history and tool traces for a session."""
+    """Retrieve paginated message history and tool traces for a caller-owned session."""
     db = request.app.state.db
-    if await db.get_session(session_id) is None:
+    if await db.get_session(session_id, owner_id=principal.user_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Session '{session_id}' not found.",
@@ -72,9 +82,16 @@ async def list_session_messages(
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_session(session_id: str, request: Request) -> Response:
-    """Delete a session and cascade to messages, task_runs, and tool_audit_log."""
-    deleted = await request.app.state.db.delete_session(session_id)
+async def delete_session(
+    session_id: str,
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> Response:
+    """Delete a caller-owned session and cascade to messages, task_runs, and tool_audit_log."""
+    deleted = await request.app.state.db.delete_session(
+        session_id,
+        owner_id=principal.user_id,
+    )
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -10,6 +10,7 @@ from liteagent.memory.extractor import (
     MemoryCategory,
     validate_safe_memory_content,
 )
+from liteagent.perf import TTLCache
 from liteagent.rag.embedder import OllamaEmbedder
 
 
@@ -35,6 +36,7 @@ class MemoryStore:
         self.embedder = embedder
         self.dedup_threshold = dedup_threshold
         self.max_inject = max_inject
+        self._embed_cache: TTLCache[list[float]] = TTLCache(ttl_seconds=30.0, max_items=64)
 
     async def add_memory(
         self,
@@ -161,18 +163,29 @@ class MemoryStore:
         seen_ids = {int(r["id"]) for r in recalled}
 
         if len(recalled) < cap:
-            q_vec = await self.embedder.embed_query(query)
-            if q_vec is not None:
-                semantic = await self.db.search_memories(q_vec, top_k=cap)
-                for row in semantic:
-                    if int(row["id"]) in seen_ids:
-                        continue
-                    recalled.append(_normalize_row(row))
-                    seen_ids.add(int(row["id"]))
-                    if len(recalled) >= cap:
-                        break
+            # Skip remote Ollama /api/embed call completely if there are no active memories.
+            active_pool = await self.db.list_memories(active_only=True, limit=cap + 1)
+            if len(active_pool) > len(recalled):
+                key = query.strip().lower()
+                found, cached_vec = self._embed_cache.get(key)
+                if found and cached_vec is not None:
+                    q_vec: list[float] | None = cached_vec
+                else:
+                    q_vec = await self.embedder.embed_query(query)
+                    if q_vec is not None:
+                        self._embed_cache.set(key, q_vec)
+                if q_vec is not None:
+                    semantic = await self.db.search_memories(q_vec, top_k=cap)
+                    for row in semantic:
+                        if int(row["id"]) in seen_ids:
+                            continue
+                        recalled.append(_normalize_row(row))
+                        seen_ids.add(int(row["id"]))
+                        if len(recalled) >= cap:
+                            break
 
-        await self.db.touch_memories_last_used([int(r["id"]) for r in recalled])
+        if recalled:
+            await self.db.touch_memories_last_used([int(r["id"]) for r in recalled])
         return recalled
 
     async def retrieve_for_turn(self, query: str) -> list[dict[str, Any]]:

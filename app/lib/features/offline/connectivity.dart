@@ -30,6 +30,12 @@ class HubConnectivityWatcher extends ChangeNotifier {
     _timer = Timer.periodic(pollInterval, (_) => checkNow());
   }
 
+  /// Pause periodic polling (e.g., when app moves to background to save battery).
+  void pause() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
   Future<bool> checkNow() async {
     final wasOffline = _mode == HubMode.offlineChat;
     try {

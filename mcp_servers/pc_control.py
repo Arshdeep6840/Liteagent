@@ -14,6 +14,7 @@ from typing import Literal
 import psutil
 from mcp.server.mcpserver import MCPServer
 
+from liteagent.control.fast_actions import open_url_in_browser, resolve_web_url
 from liteagent.control.permissions import (
     classify_command_risk,
     is_emergency_stopped,
@@ -193,11 +194,18 @@ def list_windows(filter_title: str = "") -> str:
 
 @mcp.tool()
 def launch_application(name: str, args: str = "") -> str:
-    """Launch an application by name or executable (Tier 2)."""
+    """Launch an app by name, or open web apps like YouTube in default browser (Tier 2)."""
     _check_not_stopped()
     key = name.strip().lower()
     if not key or "\x00" in name:
         raise ValueError("Invalid application name.")
+
+    # Open known web apps (like YouTube) or URLs straight in the PC's default browser.
+    web_url = resolve_web_url(name)
+    if web_url is not None and not args.strip():
+        open_url_in_browser(web_url)
+        return f"Opened '{web_url}' in default browser."
+
     extra = args.split() if args.strip() else []
     if os.name == "nt":
         if key in _ALLOWED_LAUNCH_APPS_WIN:
@@ -205,6 +213,8 @@ def launch_application(name: str, args: str = "") -> str:
         else:
             exe = shutil.which(name.strip())
             if not exe:
+                # Fallback: if no desktop binary is found, try opening as a web search/URL?
+                # Only open exact known sites/URLs; otherwise let Windows resolve installed app.
                 cmd = ["cmd", "/c", "start", "", name.strip(), *extra]
             else:
                 cmd = [exe, *extra]

@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'core/api_client.dart';
 import 'core/secure_storage.dart';
+import 'core/theme.dart';
 import 'features/chat/chat_screen.dart';
+
+final ThemeController appThemeController = ThemeController(ThemeMode.dark);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,28 +24,20 @@ class LiteAgentApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0EA5E9),
-      brightness: Brightness.dark,
-    );
-    return MaterialApp(
-      title: 'LiteAgent',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: scheme,
-        scaffoldBackgroundColor: const Color(0xFF0B1120),
-        cardTheme: CardThemeData(
-          color: const Color(0xFF111827),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: const Color(0xFF111827),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: appThemeController,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'Lite Agent',
+        debugShowCheckedModeBanner: false,
+        theme: buildLiteAgentLightTheme(),
+        darkTheme: buildLiteAgentDarkTheme(),
+        themeMode: mode,
+        home: ChatScreen(
+          apiClient: apiClient,
+          configStore: configStore,
+          themeController: appThemeController,
         ),
       ),
-      home: ChatScreen(apiClient: apiClient, configStore: configStore),
     );
   }
 }

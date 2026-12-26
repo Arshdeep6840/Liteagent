@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import time
 from collections.abc import AsyncIterable
 from typing import Annotated
 
@@ -11,14 +13,22 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from liteagent.agent.runtime import estimate_tokens
 from liteagent.config import Settings, get_settings
-from liteagent.schemas import ChatStreamRequest, TaskRunResponse
-from liteagent.security import verify_bearer_token
+from liteagent.control.fast_actions import try_fast_action
+from liteagent.schemas import (
+    ChatStreamRequest,
+    SSEDoneEvent,
+    SSEStatusEvent,
+    SSETokenEvent,
+    SSEToolResultEvent,
+    SSEToolStartEvent,
+    TaskRunResponse,
+)
+from liteagent.security import AuthPrincipal, get_current_principal
 from liteagent.vision import preprocess_base64_image
 
 router = APIRouter(
     prefix="/api/v1",
     tags=["chat"],
-    dependencies=[Depends(verify_bearer_token)],
 )
 
 
@@ -26,10 +36,11 @@ async def _resolve_session(
     body: ChatStreamRequest,
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
 ) -> dict[str, object]:
     db = request.app.state.db
     if body.session_id:
-        existing = await db.get_session(body.session_id)
+        existing = await db.get_session(body.session_id, owner_id=principal.user_id)
         if existing is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -41,6 +52,7 @@ async def _resolve_session(
     return await db.create_session(
         title=title,
         active_model=body.model_override or settings.model,
+        owner_id=principal.user_id,
     )
 
 
@@ -91,6 +103,86 @@ async def chat_stream(
         content=body.prompt,
         token_count=estimate_tokens(body.prompt),
     )
+
+    # Fast-path deterministic actions (e.g. "open youtube", "pc status") in <100ms.
+    if not image_attachments and settings.host_control_enabled:
+        t0 = time.monotonic()
+        fast = await asyncio.to_thread(try_fast_action, body.prompt)
+        if fast is not None:
+            duration_ms = int((time.monotonic() - t0) * 1000)
+            task_run_id = await db.create_task_run(
+                session_id=session_id,
+                status="completed",
+                step_count=1,
+                state_json=json.dumps({"route": "fast_action", "tool": fast.tool_name}),
+            )
+            await db.log_tool_audit(
+                task_run_id=task_run_id,
+                tool_name=fast.tool_name,
+                risk_tier=fast.risk_tier,
+                args_json=json.dumps(fast.args, ensure_ascii=False),
+                approval_status="auto",
+                output_preview=fast.output_preview,
+                duration_ms=duration_ms,
+            )
+            await db.add_message(
+                session_id=session_id,
+                role="assistant",
+                content=fast.reply,
+                token_count=estimate_tokens(fast.reply),
+            )
+            await db.record_run_metric(
+                task_run_id=task_run_id,
+                model=model_name,
+                route_stage="fast_action",
+                ttft_ms=float(duration_ms),
+                total_ms=float(duration_ms),
+                step_count=1,
+                first_attempt_valid=True,
+            )
+            yield ServerSentEvent(
+                event="status",
+                data=SSEStatusEvent(
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    stage="calling_tool",
+                    step=1,
+                    model=model_name,
+                    route="fast_action",
+                ).model_dump(),
+            )
+            yield ServerSentEvent(
+                event="tool_start",
+                data=SSEToolStartEvent(
+                    tool_name=fast.tool_name,
+                    risk_tier=fast.risk_tier,
+                    args=fast.args,
+                ).model_dump(),
+            )
+            yield ServerSentEvent(
+                event="tool_result",
+                data=SSEToolResultEvent(
+                    tool_name=fast.tool_name,
+                    ok=True,
+                    output_preview=fast.output_preview[:300],
+                    duration_ms=duration_ms,
+                ).model_dump(),
+            )
+            yield ServerSentEvent(
+                event="token",
+                data=SSETokenEvent(delta=fast.reply).model_dump(),
+            )
+            yield ServerSentEvent(
+                event="done",
+                data=SSEDoneEvent(
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    total_steps=1,
+                    status="completed",
+                ).model_dump(),
+            )
+            return
+
     history = await db.list_messages(session_id)
 
     async for ev in runtime.stream_chat(

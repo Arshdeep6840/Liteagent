@@ -172,7 +172,8 @@ void main() {
     ]);
   });
 
-  testWidgets('ApprovalCard submits approve, modify, and reject decisions', (tester) async {
+  testWidgets('ApprovalCard submits approve and reject decisions without Edit button',
+      (tester) async {
     final decisions = <(String, Map<String, dynamic>?)>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -193,18 +194,15 @@ void main() {
       ),
     );
 
+    expect(find.text('Edit & Approve'), findsNothing);
     await tester.tap(find.text('Approve'));
-    await tester.pump();
-    await tester.tap(find.text('Edit & Approve'));
     await tester.pump();
     await tester.tap(find.text('Reject'));
     await tester.pump();
 
-    expect(decisions.length, 3);
+    expect(decisions.length, 2);
     expect(decisions[0].$1, 'approve');
-    expect(decisions[1].$1, 'modify');
-    expect(decisions[1].$2?['path'], 'out.txt');
-    expect(decisions[2].$1, 'reject');
+    expect(decisions[1].$1, 'reject');
   });
 
   test('HubConnectivityWatcher switches to offline mode on timeout and invokes local LLM',
@@ -283,8 +281,8 @@ void main() {
     await tester.pumpWidget(
       LiteAgentApp(apiClient: client, configStore: const SecureConfigStore()),
     );
-    expect(find.text('LiteAgent'), findsOneWidget);
-    expect(find.text('Send'), findsOneWidget);
+    expect(find.text('Lite Agent'), findsOneWidget);
+    expect(find.byTooltip('Send message'), findsOneWidget);
   });
 
   testWidgets('MemoryScreen lists memories and supports pin and delete', (tester) async {

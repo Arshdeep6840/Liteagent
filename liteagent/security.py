@@ -1,39 +1,149 @@
-"""Security primitives: constant-time Bearer auth and canonical path sandboxing."""
+"""Security primitives: multi-user Bearer auth, RBAC guards, and path sandboxing."""
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from liteagent.config import Settings, get_settings
 
 _bearer_scheme = HTTPBearer(auto_error=False)
+_ADMIN_SESSIONS: dict[str, tuple[str, datetime]] = {}
+_ADMIN_SESSION_TTL = timedelta(hours=24)
 
 
-def verify_bearer_token(
+def issue_admin_session(username: str) -> tuple[str, str]:
+    """Issue a high-entropy expiring admin session token (24h TTL)."""
+    raw = f"adm_{secrets.token_urlsafe(32)}"
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    expires = datetime.now(UTC) + _ADMIN_SESSION_TTL
+    _ADMIN_SESSIONS[digest] = (username, expires)
+    return raw, expires.isoformat()
+
+
+def revoke_admin_session(raw_token: str) -> bool:
+    """Revoke an active admin session token immediately."""
+    digest = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    return _ADMIN_SESSIONS.pop(digest, None) is not None
+
+
+def _lookup_admin_session(raw_token: str) -> str | None:
+    digest = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    entry = _ADMIN_SESSIONS.get(digest)
+    if entry is None:
+        return None
+    username, expires = entry
+    if datetime.now(UTC) >= expires:
+        _ADMIN_SESSIONS.pop(digest, None)
+        return None
+    return username
+
+
+@dataclass(slots=True)
+class AuthPrincipal:
+    """Authenticated caller identity resolved from master token or per-user token."""
+
+    user_id: str
+    role: str
+    is_admin: bool
+    auth_kind: Literal["master", "user_token"]
+    token_prefix: str = ""
+    token_hash: str = ""
+
+
+def _unauth(detail: str = "Missing or invalid Bearer token.") -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+async def get_current_principal(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> str:
-    """Validate Authorization: Bearer <token> using constant-time secrets.compare_digest."""
-    expected = settings.api_token.get_secret_value().strip()
+) -> AuthPrincipal:
+    """Validate master .env token or active personal hashed user token."""
     if credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid Bearer token.",
-            headers={"WWW-Authenticate": "Bearer"},
+        raise _unauth()
+
+    presented = credentials.credentials.strip()
+    if not presented:
+        raise _unauth()
+
+    expected_master = settings.api_token.get_secret_value().strip()
+    if secrets.compare_digest(presented, expected_master):
+        principal = AuthPrincipal(
+            user_id="local-owner",
+            role="super_admin",
+            is_admin=True,
+            auth_kind="master",
+            token_prefix="master",
         )
-    if not secrets.compare_digest(credentials.credentials, expected):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Bearer token.",
-            headers={"WWW-Authenticate": "Bearer"},
+        request.state.principal = principal
+        return principal
+
+    admin_user = _lookup_admin_session(presented)
+    if admin_user is not None:
+        principal = AuthPrincipal(
+            user_id=f"admin:{admin_user}",
+            role="super_admin",
+            is_admin=True,
+            auth_kind="master",
+            token_prefix="admin_session",
         )
-    return credentials.credentials
+        request.state.principal = principal
+        return principal
+
+    # Check per-user hashed token table (hash-only storage in SQLite).
+    db = getattr(request.app.state, "db", None)
+    if db is not None:
+        token_hash = hashlib.sha256(presented.encode("utf-8")).hexdigest()
+        record = await db.lookup_user_token(token_hash)
+        if record is not None and secrets.compare_digest(
+            str(record["token_hash"]), token_hash
+        ):
+            role = str(record["role"])
+            principal = AuthPrincipal(
+                user_id=str(record["user_id"]),
+                role=role,
+                is_admin=role in {"super_admin", "admin"},
+                auth_kind="user_token",
+                token_prefix=str(record["token_prefix"]),
+                token_hash=token_hash,
+            )
+            request.state.principal = principal
+            return principal
+
+    raise _unauth("Invalid or revoked Bearer token.")
+
+
+async def verify_bearer_token(
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> str:
+    """Backward-compatible Bearer guard accepting master or active personal tokens."""
+    return principal.user_id
+
+
+async def require_admin(
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> AuthPrincipal:
+    """Restrict /api/v1/admin/* strictly to super_admin / admin callers."""
+    if not principal.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required.",
+        )
+    return principal
 
 
 def resolve_safe_path(user_path: str | Path, workspace_root: Path) -> Path:

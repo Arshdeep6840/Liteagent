@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class ApprovalCard extends StatefulWidget {
   final Map<String, dynamic> approval;
@@ -14,7 +15,7 @@ class ApprovalCard extends StatefulWidget {
 }
 
 class _ApprovalCardState extends State<ApprovalCard> {
-  late final TextEditingController _argsCtrl;
+  late final String _prettyArgs;
   Timer? _timer;
   Duration _remaining = Duration.zero;
   bool _submitting = false;
@@ -22,9 +23,7 @@ class _ApprovalCardState extends State<ApprovalCard> {
   @override
   void initState() {
     super.initState();
-    _argsCtrl = TextEditingController(
-      text: const JsonEncoder.withIndent('  ').convert(widget.approval['args'] ?? {}),
-    );
+    _prettyArgs = const JsonEncoder.withIndent('  ').convert(widget.approval['args'] ?? {});
     _tick();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
@@ -41,18 +40,17 @@ class _ApprovalCardState extends State<ApprovalCard> {
   @override
   void dispose() {
     _timer?.cancel();
-    _argsCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _submit(String decision) async {
+    if (_submitting) return;
     setState(() => _submitting = true);
+    HapticFeedback.lightImpact();
     try {
-      Map<String, dynamic>? modified;
-      if (decision == 'modify') {
-        modified = jsonDecode(_argsCtrl.text) as Map<String, dynamic>;
-      }
-      await widget.onDecide(decision, modified);
+      await widget.onDecide(decision, null);
+    } catch (_) {
+      // Parent handles dismissal & error notification.
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -66,8 +64,8 @@ class _ApprovalCardState extends State<ApprovalCard> {
     final borderColor = tier >= 2 ? Colors.redAccent : Colors.amber;
     return Card(
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: borderColor, width: 1.2),
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: borderColor, width: 1.3),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -80,37 +78,60 @@ class _ApprovalCardState extends State<ApprovalCard> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'HITL Approval: ${widget.approval['tool_name']} (Tier $tier)',
+                    'Approval: ${widget.approval['tool_name']} (Tier $tier)',
                     style: const TextStyle(fontWeight: FontWeight.bold),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 Chip(
                   visualDensity: VisualDensity.compact,
-                  label: Text('$mins:$secs'),
+                  label: Text('$mins:$secs', style: const TextStyle(fontSize: 12)),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            TextField(
-              controller: _argsCtrl,
-              maxLines: 4,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 130),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.black26,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    _prettyArgs,
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+                  ),
+                ),
+              ),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                OutlinedButton(
+                OutlinedButton.icon(
                   onPressed: _submitting ? null : () => _submit('reject'),
-                  child: const Text('Reject'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.redAccent,
+                    minimumSize: const Size(0, 42),
+                  ),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  label: const Text('Reject'),
                 ),
-                OutlinedButton(
-                  onPressed: _submitting ? null : () => _submit('modify'),
-                  child: const Text('Edit & Approve'),
-                ),
-                FilledButton(
+                const SizedBox(width: 10),
+                FilledButton.icon(
                   onPressed: _submitting ? null : () => _submit('approve'),
-                  child: const Text('Approve'),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 42)),
+                  icon: _submitting
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.check_rounded, size: 18),
+                  label: const Text('Approve'),
                 ),
               ],
             ),

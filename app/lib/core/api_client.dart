@@ -49,6 +49,25 @@ class LiteAgentApiClient {
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> generatePersonalToken({String label = ''}) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/tokens/generate'),
+      headers: {..._baseHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'label': label}),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getTokenIdentity() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/tokens/me'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
   Future<List<Map<String, dynamic>>> listSessions({int limit = 50, int offset = 0}) async {
     final resp = await _client.get(
       Uri.parse('$_cleanBase/api/v1/sessions?limit=$limit&offset=$offset'),
@@ -56,6 +75,14 @@ class LiteAgentApiClient {
     );
     _ensureOk(resp);
     return (jsonDecode(resp.body) as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> deleteSession(String sessionId) async {
+    final resp = await _client.delete(
+      Uri.parse('$_cleanBase/api/v1/sessions/$sessionId'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
   }
 
   Future<SessionHistoryPage> fetchSessionHistory(

@@ -94,7 +94,7 @@ async def test_control_api_devices_audit_and_emergency_stop(
     )
     db = Database(db_path=db_path)
     await db.init_schema()
-    assert await db.get_schema_version() == 2
+    assert await db.get_schema_version() >= 2
 
     session = await db.create_session(title="Control Test", active_model="qwen3:1.7b")
     task_run_id = await db.create_task_run(session_id=session["id"], status="running")

@@ -41,6 +41,7 @@ from liteagent.agent.mcp_client import MCPClientManager
 from liteagent.config import Settings
 from liteagent.control.planner import AUTONOMOUS_SYSTEM_INSTRUCTIONS
 from liteagent.db import Database
+from liteagent.perf import is_trivial_greeting
 from liteagent.schemas import SSEDoneEvent, SSEErrorEvent, SSEStatusEvent, SSETokenEvent
 
 
@@ -192,6 +193,8 @@ class AgentRuntime:
         self.model_factory = model_factory
         self._active_tokens: dict[str, CancellationToken] = {}
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
+        self._model_cache: dict[str, Any] = {}
+        self._provider: OpenAIProvider | None = None
 
     def cancel_task(self, task_run_id: str) -> bool:
         """Cancel an active task run immediately."""
@@ -217,11 +220,17 @@ class AgentRuntime:
     def _build_model(self, model_name: str) -> Any:
         if self.model_factory is not None:
             return self.model_factory(model_name)
-        provider = OpenAIProvider(
-            base_url=self.settings.llm_base_url,
-            api_key="local-unused",
-        )
-        return OpenAIChatModel(model_name=model_name, provider=provider)
+        cached = self._model_cache.get(model_name)
+        if cached is not None:
+            return cached
+        if self._provider is None:
+            self._provider = OpenAIProvider(
+                base_url=self.settings.llm_base_url,
+                api_key="local-unused",
+            )
+        model = OpenAIChatModel(model_name=model_name, provider=self._provider)
+        self._model_cache[model_name] = model
+        return model
 
     async def stream_chat(
         self,
@@ -273,7 +282,13 @@ class AgentRuntime:
         else:
             user_input = prompt
 
-        toolset = _MCPPolicyToolset(self.mcp_client) if self.mcp_client.list_tools() else None
+        # Fast path: skip attaching 40+ MCP tool schemas on trivial greetings/acks.
+        skip_tools = not image_attachments and is_trivial_greeting(prompt)
+        toolset = (
+            _MCPPolicyToolset(self.mcp_client)
+            if (not skip_tools and self.mcp_client.list_tools())
+            else None
+        )
         agent: Agent[RuntimeDeps, str] = Agent(
             model=self._build_model(model_name),
             deps_type=RuntimeDeps,

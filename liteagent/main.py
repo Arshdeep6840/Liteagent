@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from uuid import uuid4
 
+import httpx
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -18,6 +21,7 @@ from liteagent.agent.mcp_client import MCPClientManager
 from liteagent.agent.router import ModelRouter
 from liteagent.agent.runtime import AgentRuntime
 from liteagent.api import (
+    admin,
     approvals,
     chat,
     control,
@@ -28,6 +32,7 @@ from liteagent.api import (
     metrics,
     rag,
     sessions,
+    tokens,
     tools,
     voice,
 )
@@ -55,6 +60,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     db = Database(db_path=settings.db_path, embedding_dim=settings.embedding_dim)
     journal_mode = await db.init_schema()
+    await db.ensure_admin_defaults(
+        llm_base_url=settings.llm_base_url,
+        default_model=settings.model,
+        embedding_model=settings.embedding_model,
+    )
 
     embedder = OllamaEmbedder(
         llm_base_url=settings.llm_base_url,
@@ -100,6 +110,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
     app.state.db = db
     app.state.journal_mode = journal_mode
+    app.state.schema_version = await db.get_schema_version()
+    app.state.http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(1.5, connect=0.8),
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+    )
     app.state.rag_store = rag_store
     app.state.memory_store = memory_store
     app.state.approval_manager = approval_manager
@@ -121,6 +136,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await rag_store.close()
         await embedder.close()
         await model_router.close()
+        await app.state.http_client.aclose()
 
 
 def _default_cors_origins() -> list[str]:
@@ -146,8 +162,20 @@ app.add_middleware(
     allow_origins=_default_cors_origins(),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "ngrok-skip-browser-warning"],
 )
+
+
+@app.middleware("http")
+async def add_perf_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
+    """Attach X-Request-ID and X-Process-Time-Ms headers for latency diagnostics."""
+    request_id = request.headers.get("X-Request-ID") or uuid4().hex[:12]
+    t0 = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+    return response
 app.include_router(health.router)
 app.include_router(sessions.router)
 app.include_router(chat.router)
@@ -160,6 +188,9 @@ app.include_router(memory.router)
 app.include_router(jobs.router)
 app.include_router(metrics.router)
 app.include_router(control.router)
+app.include_router(admin.auth_router)
+app.include_router(admin.router)
+app.include_router(tokens.router)
 
 if CLIENT_DIR.is_dir():
     app.mount("/", StaticFiles(directory=CLIENT_DIR, html=True), name="client")

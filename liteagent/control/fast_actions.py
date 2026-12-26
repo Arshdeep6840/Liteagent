@@ -1,0 +1,170 @@
+"""Fast-path deterministic PC actions (browser web-app fallback + instant Tier 0 checks)."""
+
+from __future__ import annotations
+
+import json
+import re
+import webbrowser
+from dataclasses import dataclass
+
+import psutil
+
+from liteagent.control.permissions import is_emergency_stopped
+
+# Known web apps opened in the default PC browser when no native app is installed.
+WEB_APP_URLS: dict[str, str] = {
+    "youtube": "https://www.youtube.com",
+    "yt": "https://www.youtube.com",
+    "google": "https://www.google.com",
+    "gmail": "https://mail.google.com",
+    "github": "https://github.com",
+    "whatsapp": "https://web.whatsapp.com",
+    "chatgpt": "https://chatgpt.com",
+    "reddit": "https://www.reddit.com",
+    "instagram": "https://www.instagram.com",
+    "twitter": "https://x.com",
+    "x": "https://x.com",
+    "netflix": "https://www.netflix.com",
+    "maps": "https://maps.google.com",
+    "google maps": "https://maps.google.com",
+    "linkedin": "https://www.linkedin.com",
+    "facebook": "https://www.facebook.com",
+    "spotify": "https://open.spotify.com",
+    "drive": "https://drive.google.com",
+    "docs": "https://docs.google.com",
+}
+
+_OPEN_RE = re.compile(
+    r"^\s*(?:please\s+|can you\s+|could you\s+)?(?:open|launch|start)\s+"
+    r"(?:the\s+)?(.+?)(?:\s+(?:on|in)\s+(?:my\s+|the\s+)?(?:pc|computer|laptop|browser|chrome))?"
+    r"[.!? ]*$",
+    re.IGNORECASE,
+)
+_STATUS_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:get|check|show)?\s*(?:my\s+)?(?:pc\s+|system\s+)?"
+    r"(?:status|cpu|ram|memory|disk(?:\s+space)?|battery)(?:\s+(?:and|&|,)\s*"
+    r"(?:cpu|ram|memory|disk(?:\s+space)?|battery|free\s+disk\s+space))*"
+    r"[.!? ]*$",
+    re.IGNORECASE,
+)
+_WINDOWS_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:list|show|get)?\s*(?:all\s+)?(?:open\s+)?(?:desktop\s+)?windows?"
+    r"[.!? ]*$",
+    re.IGNORECASE,
+)
+
+
+@dataclass(slots=True)
+class FastActionResult:
+    """Instant result produced without calling the LLM."""
+
+    tool_name: str
+    risk_tier: int
+    args: dict[str, object]
+    output_preview: str
+    reply: str
+
+
+def resolve_web_url(name: str) -> str | None:
+    """Map a web app name or URL string to a launchable http(s) URL."""
+    cleaned = name.strip()
+    lower = cleaned.lower()
+    if lower in WEB_APP_URLS:
+        return WEB_APP_URLS[lower]
+    if lower.startswith(("http://", "https://")):
+        return cleaned
+    if re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+(/.*)?", lower):
+        return f"https://{cleaned}"
+    return None
+
+
+def open_url_in_browser(url: str) -> bool:
+    """Open an http(s) URL in the PC's default web browser."""
+    if not url.lower().startswith(("http://", "https://")):
+        raise ValueError("Only http:// and https:// URLs are allowed.")
+    return bool(webbrowser.open(url, new=2))
+
+
+def try_fast_action(prompt: str) -> FastActionResult | None:
+    """Execute unambiguous low-risk PC requests immediately without waiting on Ollama."""
+    if is_emergency_stopped():
+        return None
+
+    text = prompt.strip()
+    if not text or len(text) > 120:
+        return None
+
+    # 1. "open youtube" / "open github on pc" / "open https://..."
+    m_open = _OPEN_RE.match(text)
+    if m_open:
+        target = m_open.group(1).strip().strip("'\"")
+        url = resolve_web_url(target)
+        if url is not None:
+            opened = open_url_in_browser(url)
+            msg = (
+                f"Opened **{target}** in your PC browser: {url}"
+                if opened
+                else f"Requested browser launch for {url}."
+            )
+            return FastActionResult(
+                tool_name="launch_application",
+                risk_tier=1,
+                args={"name": target, "url": url, "fallback": "browser"},
+                output_preview=f"Opened {url} in default browser.",
+                reply=msg,
+            )
+
+    # 2. "pc status" / "check cpu ram" / "system status"
+    if _STATUS_RE.match(text):
+        vm = psutil.virtual_memory()
+        disk = psutil.disk_usage(".")
+        cpu = psutil.cpu_percent(interval=0.05)
+        payload = {
+            "cpu_percent": cpu,
+            "ram_used_gb": round(vm.used / (1024**3), 2),
+            "ram_total_gb": round(vm.total / (1024**3), 2),
+            "ram_percent": vm.percent,
+            "disk_free_gb": round(disk.free / (1024**3), 2),
+            "disk_total_gb": round(disk.total / (1024**3), 2),
+        }
+        reply = (
+            f"**PC System Status**\n"
+            f"- **CPU:** {payload['cpu_percent']}%\n"
+            f"- **RAM:** {payload['ram_used_gb']} / {payload['ram_total_gb']} GB "
+            f"({payload['ram_percent']}%)\n"
+            f"- **Disk Free:** {payload['disk_free_gb']} / {payload['disk_total_gb']} GB"
+        )
+        return FastActionResult(
+            tool_name="get_system_status",
+            risk_tier=0,
+            args={},
+            output_preview=json.dumps(payload),
+            reply=reply,
+        )
+
+    # 3. "list open windows"
+    if _WINDOWS_RE.match(text):
+        try:
+            import pygetwindow as gw
+
+            titles = [
+                (w.title or "").strip()[:80]
+                for w in gw.getAllWindows()
+                if (w.title or "").strip()
+            ][:20]
+            reply = (
+                "**Open Desktop Windows**\n" + "\n".join(f"- {t}" for t in titles)
+                if titles
+                else "No visible desktop windows found."
+            )
+            return FastActionResult(
+                tool_name="list_windows",
+                risk_tier=0,
+                args={},
+                output_preview=json.dumps(titles),
+                reply=reply,
+            )
+        except Exception:
+            return None
+
+    return None

@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lite Agent — Admin Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1120; --surface: #111827; --elev: #1e293b; --border: #263348;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #0ea5e9; --ok: #22c55e;
+      --warn: #f59e0b; --danger: #ef4444;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+    html[data-theme="light"] {
+      --bg: #f8fafc; --surface: #ffffff; --elev: #f1f5f9; --border: #e2e8f0;
+      --text: #0f172a; --muted: #64748b; --accent: #0284c7;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
+    .sidebar {
+      width: 248px; background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; flex-shrink: 0; transition: width .15s ease;
+    }
+    .sidebar.collapsed { width: 68px; }
+    .sidebar.collapsed .nav-label, .sidebar.collapsed .brand-text, .sidebar.collapsed .admin-meta { display: none; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); font-weight: 700; }
+    .nav { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+    .nav button {
+      display: flex; align-items: center; gap: 10px; width: 100%; border: none; background: transparent;
+      color: var(--muted); padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 0.88rem; text-align: left;
+    }
+    .nav button:hover { background: var(--elev); color: var(--text); }
+    .nav button.active { background: rgba(14,165,233,.16); color: var(--accent); font-weight: 600; }
+    .sidebar-foot { border-top: 1px solid var(--border); padding: 12px; font-size: 0.8rem; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    header {
+      display: flex; align-items: center; gap: 10px; padding: 10px 18px;
+      background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .content { flex: 1; padding: 20px; max-width: 1280px; width: 100%; margin: 0 auto; overflow-x: hidden; }
+    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+    .kpi-label { font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    .kpi-val { font-size: 1.45rem; font-weight: 700; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+    .b-ok { background: rgba(34,197,94,.16); color: var(--ok); }
+    .b-warn { background: rgba(245,158,11,.16); color: var(--warn); }
+    .b-err { background: rgba(239,68,68,.16); color: var(--danger); }
+    .b-info { background: rgba(14,165,233,.16); color: var(--accent); }
+    .btn { border: 1px solid var(--border); background: var(--elev); color: var(--text); border-radius: 8px; padding: 7px 12px; font-size: 0.84rem; font-weight: 600; cursor: pointer; text-decoration: none; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    input, select { background: var(--elev); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 0.86rem; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .hidden { display: none !important; }
+    .auth-gate { max-width: 420px; margin: 12vh auto; padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
+    .mono { font-family: ui-monospace, monospace; font-size: 0.8rem; }
+    @media (max-width: 860px) {
+      .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; transform: translateX(-100%); transition: transform .18s ease; }
+      .sidebar.open { transform: translateX(0); }
+    }
+  </style>
+</head>
+<body>
+  <aside id="sidebar" class="sidebar">
+    <div class="brand">
+      <span style="color:var(--accent);font-size:1.15rem;">⚡</span>
+      <span class="brand-text">Lite Agent Admin</span>
+    </div>
+    <nav id="nav" class="nav"></nav>
+    <div class="sidebar-foot">
+      <div class="admin-meta"><strong>Local Owner</strong> · super_admin</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button id="theme-btn" class="btn">Theme</button>
+        <button id="logout-btn" class="btn">Logout</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header>
+      <button id="drawer-btn" class="btn">☰</button>
+      <strong id="page-title" style="font-size:1.05rem;flex:1;">Overview</strong>
+      <span id="live-ts" class="mono" style="color:var(--muted);font-size:0.75rem;"></span>
+      <button id="live-toggle-btn" class="btn" title="Auto-refresh every 10s"><span class="badge b-ok" style="margin-right:4px;">LIVE</span>10s</button>
+      <select id="days-filter" title="Date range">
+        <option value="1">Today</option>
+        <option value="7" selected>Last 7 days</option>
+        <option value="30">Last 30 days</option>
+      </select>
+      <button id="refresh-btn" class="btn">Refresh</button>
+      <a href="/" class="btn">Chat UI</a>
+    </header>
+    <main id="content" class="content"></main>
+  </div>
+
+  <script>
+    const SECTIONS = [
+      ["overview", "Overview"], ["users", "Users"], ["models", "AI Models"],
+      ["providers", "API Providers"], ["agents", "Agents"], ["mcp", "MCP & Tools"],
+      ["analytics", "Usage & Analytics"], ["performance", "Performance"],
+      ["health", "System Health"], ["security", "Security"],
+      ["config", "Configuration"], ["audit", "Audit Logs"],
+    ];
+    let current = "overview";
+    let token = localStorage.getItem("liteagent_admin_token") || "";
+    const contentEl = document.getElementById("content");
+    const navEl = document.getElementById("nav");
+    const sidebar = document.getElementById("sidebar");
+    const daysEl = document.getElementById("days-filter");
+    const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+    function headers(extra = {}) {
+      const h = { "Authorization": `Bearer ${token}`, ...extra };
+      if (location.hostname.includes("ngrok")) h["ngrok-skip-browser-warning"] = "true";
+      return h;
+    }
+    async function api(path, opts = {}) {
+      const r = await fetch(path, { ...opts, headers: headers(opts.headers || {}) });
+      if (r.status === 401 || r.status === 403) {
+        localStorage.removeItem("liteagent_admin_token");
+        token = "";
+        showAuth(r.status === 403 ? "Admin privileges required." : "Invalid or expired admin session.");
+        throw new Error(String(r.status));
+      }
+      if (!r.ok) { const t = await r.text(); throw new Error(`HTTP ${r.status}: ${t}`); }
+      return r.json();
+    }
+    function showAuth(msg = "") {
+      contentEl.innerHTML = `
+        <div class="auth-gate">
+          <h2 style="margin-top:0;">Admin Sign In</h2>
+          <p style="color:var(--muted);font-size:0.88rem;">Sign in with your configured <code>LITEAGENT_ADMIN_USERNAME</code> and <code>LITEAGENT_ADMIN_PASSWORD</code>.</p>
+          ${msg ? `<p style="color:var(--danger);font-size:0.84rem;">${esc(msg)}</p>` : ""}
+          <div class="row"><input id="adm-user" placeholder="Username" autocomplete="username" style="flex:1;" /></div>
+          <div class="row"><input id="adm-pass" type="password" placeholder="Password" autocomplete="current-password" style="flex:1;" /></div>
+          <button id="adm-go" class="btn btn-primary" style="width:100%;">Sign In</button>
+        </div>`;
+      const doLogin = async () => {
+        const u = document.getElementById("adm-user").value.trim();
+        const p = document.getElementById("adm-pass").value;
+        try {
+          const h = { "Content-Type": "application/json" };
+          if (location.hostname.includes("ngrok")) h["ngrok-skip-browser-warning"] = "true";
+          const r = await fetch("/api/v1/admin/login", { method: "POST", headers: h, body: JSON.stringify({ username: u, password: p }) });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) { showAuth(d.detail || "Login failed."); return; }
+          token = d.access_token;
+          localStorage.setItem("liteagent_admin_token", token);
+          renderSection(current);
+        } catch (err) { showAuth(`Network error: ${err}`); }
+      };
+      document.getElementById("adm-go").onclick = doLogin;
+      document.getElementById("adm-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") doLogin(); });
+    }
+
+    function buildNav() {
+      navEl.innerHTML = SECTIONS.map(([id, label]) =>
+        `<button data-id="${id}" class="${id === current ? "active" : ""}"><span class="nav-label">${esc(label)}</span></button>`
+      ).join("");
+      navEl.querySelectorAll("button").forEach(b => {
+        b.onclick = () => {
+          current = b.dataset.id;
+          sidebar.classList.remove("open");
+          buildNav();
+          renderSection(current);
+        };
+      });
+    }
+
+    function barChartSvg(rows, labelKey, valKey, color = "var(--accent)") {
+      if (!rows || !rows.length) return `<p style="color:var(--muted);font-size:0.84rem;">No recorded data in this window.</p>`;
+      const max = Math.max(1, ...rows.map(r => Number(r[valKey] || 0)));
+      const w = Math.max(280, rows.length * 46);
+      const bars = rows.map((r, i) => {
+        const v = Number(r[valKey] || 0);
+        const h = Math.max(4, Math.round((v / max) * 110));
+        const x = i * 44 + 14;
+        return `<rect x="${x}" y="${130 - h}" width="26" height="${h}" rx="4" fill="${color}"/>` +
+               `<text x="${x + 13}" y="146" text-anchor="middle" font-size="9" fill="currentColor">${esc(String(r[labelKey]).slice(-5))}</text>` +
+               `<text x="${x + 13}" y="${124 - h}" text-anchor="middle" font-size="9" fill="currentColor">${v}</text>`;
+      }).join("");
+      return `<div style="overflow-x:auto;"><svg width="${w}" height="155" viewBox="0 0 ${w} 155" style="color:var(--muted);">${bars}</svg></div>`;
+    }
+
+    const kpi = (label, val, sub = "") =>
+      `<div class="card"><div class="kpi-label">${esc(label)}</div><div class="kpi-val">${esc(val)}</div>${sub ? `<div class="kpi-label">${esc(sub)}</div>` : ""}</div>`;
+
+    const kvCard = (title, pairs) => `
+      <div class="card" style="margin-bottom:14px;">
+        <div style="font-weight:700;margin-bottom:10px;">${esc(title)}</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+          ${pairs.map(([k, v, rawHtml]) => `
+            <div style="background:var(--elev);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+              <div class="kpi-label" style="margin-bottom:3px;">${esc(k)}</div>
+              <div style="font-size:0.9rem;font-weight:600;word-break:break-word;">${rawHtml ? v : esc(v)}</div>
+            </div>`).join("")}
+        </div>
+      </div>`;
+    const boolBadge = (val, yes = "Enabled", no = "Disabled") =>
+      `<span class="badge ${val ? "b-ok" : "b-err"}">${esc(val ? yes : no)}</span>`;
+
+    async function renderSection(sec) {
+      document.getElementById("page-title").textContent = (SECTIONS.find(s => s[0] === sec) || [sec, sec])[1];
+      if (!token) { showAuth(); return; }
+      const days = Number(daysEl.value || 7);
+      contentEl.innerHTML = `<p style="color:var(--muted);">Loading…</p>`;
+      try {
+        if (sec === "overview") {
+          const d = await api(`/api/v1/admin/overview?days=${days}`);
+          const a = d.analytics;
+          contentEl.innerHTML = `
+            <div class="grid">
+              ${kpi("Users (Active/Total)", `${a.users_active}/${a.users_total}`)}
+              ${kpi(`AI Requests (${days}d)`, a.total_requests, `Failed: ${a.failed_requests}`)}
+              ${kpi(`Tokens (${days}d)`, a.tokens_consumed)}
+              ${kpi("Provider Status", d.provider_available ? "Online" : "Offline", d.active_model)}
+              ${kpi("MCP Servers", `${d.mcp_servers_ready}/${d.mcp_servers_total}`, `${d.tools_enabled}/${d.tools_total} tools`)}
+              ${kpi("Avg Latency", a.latency.avg_total_ms != null ? `${a.latency.avg_total_ms} ms` : "—", `TTFT: ${a.latency.avg_ttft_ms ?? "—"} ms`)}
+              ${kpi("Hub RSS", `${d.rss_mb} MB`, "Budget: 300 MB")}
+              ${kpi("Paired Devices", `${d.devices_online}/${d.devices_total}`, d.emergency_stopped ? "STOPPED" : "Ready")}
+            </div>
+            <div class="grid" style="margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));">
+              <div class="card"><strong>Daily Requests (${days}d)</strong>${barChartSvg(a.daily_requests, "date", "count")}</div>
+              <div class="card"><strong>Top Tool Executions</strong>${barChartSvg(a.top_tools, "tool_name", "count", "#22c55e")}</div>
+            </div>`;
+        } else if (sec === "users") {
+          const d = await api("/api/v1/admin/users");
+          contentEl.innerHTML = `
+            <div class="card" style="margin-bottom:14px;">
+              <strong>Add User</strong>
+              <div class="row" style="margin-top:8px;">
+                <input id="u-name" placeholder="username" />
+                <input id="u-disp" placeholder="Display name" />
+                <select id="u-role">${d.roles.map(r => `<option value="${r}">${r}</option>`).join("")}</select>
+                <button id="u-add" class="btn btn-primary">Add</button>
+              </div>
+            </div>
+            <div class="card table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>
+              ${d.users.map(u => `<tr>
+                <td><strong>${esc(u.display_name)}</strong><br><span class="mono" style="color:var(--muted);">${esc(u.username)}</span></td>
+                <td><span class="badge b-info">${esc(u.role)}</span></td>
+                <td><span class="badge ${u.status === "active" ? "b-ok" : "b-err"}">${esc(u.status)}</span></td>
+                <td class="mono">${esc(String(u.created_at).slice(0,10))}</td>
+                <td>
+                  <button class="btn" data-toggle="${esc(u.id)}" data-st="${u.status === "active" ? "suspended" : "active"}">${u.status === "active" ? "Suspend" : "Activate"}</button>
+                  ${u.id !== "local-owner" ? `<button class="btn btn-danger" data-del="${esc(u.id)}">Delete</button>` : ""}
+                </td></tr>`).join("")}
+            </tbody></table></div>`;
+          document.getElementById("u-add").onclick = async () => {
+            await api("/api/v1/admin/users", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({
+              username: document.getElementById("u-name").value,
+              display_name: document.getElementById("u-disp").value,
+              role: document.getElementById("u-role").value,
+            })});
+            renderSection("users");
+          };
+          contentEl.querySelectorAll("[data-toggle]").forEach(b => b.onclick = async () => {
+            if (!confirm(`Change status to ${b.dataset.st}?`)) return;
+            await api(`/api/v1/admin/users/${b.dataset.toggle}`, { method: "PATCH", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ status: b.dataset.st }) });
+            renderSection("users");
+          });
+          contentEl.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+            if (!confirm("Delete this user?")) return;
+            await api(`/api/v1/admin/users/${b.dataset.del}`, { method: "DELETE" });
+            renderSection("users");
+          });
+        } else if (sec === "models") {
+          const d = await api("/api/v1/admin/models");
+          contentEl.innerHTML = `
+            <div class="card" style="margin-bottom:14px;">
+              <strong>Add Model Configuration</strong>
+              <div class="row" style="margin-top:8px;">
+                <input id="m-name" placeholder="e.g. qwen3:8b" />
+                <select id="m-role"><option value="general">general</option><option value="coding">coding</option><option value="reasoning">reasoning</option><option value="summarization">summarization</option><option value="tool_execution">tool_execution</option><option value="vision">vision</option><option value="embedding">embedding</option></select>
+                <input id="m-fb" placeholder="Fallback (optional)" />
+                <button id="m-add" class="btn btn-primary">Add</button>
+              </div>
+            </div>
+            <div class="card table-wrap"><table><thead><tr><th>Model</th><th>Role</th><th>Provider</th><th>Default</th><th>Status</th><th>Action</th></tr></thead><tbody>
+              ${d.models.map(m => `<tr>
+                <td class="mono">${esc(m.name)}</td><td>${esc(m.task_role)}</td><td>${esc(m.provider_name || "—")}</td>
+                <td>${m.is_default ? '<span class="badge b-ok">Default</span>' : ""}</td>
+                <td><span class="badge ${m.enabled ? "b-ok" : "b-err"}">${m.enabled ? "Enabled" : "Disabled"}</span></td>
+                <td><button class="btn" data-m-tog="${esc(m.id)}" data-en="${!m.enabled}">${m.enabled ? "Disable" : "Enable"}</button>
+                <button class="btn btn-danger" data-m-del="${esc(m.id)}">Delete</button></td></tr>`).join("")}
+            </tbody></table></div>`;
+          document.getElementById("m-add").onclick = async () => {
+            await api("/api/v1/admin/models", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({
+              name: document.getElementById("m-name").value,
+              task_role: document.getElementById("m-role").value,
+              fallback_model: document.getElementById("m-fb").value || null,
+            })});
+            renderSection("models");
+          };
+          contentEl.querySelectorAll("[data-m-tog]").forEach(b => b.onclick = async () => {
+            await api(`/api/v1/admin/models/${b.dataset.mTog}`, { method: "PATCH", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ enabled: b.dataset.en === "true" }) });
+            renderSection("models");
+          });
+          contentEl.querySelectorAll("[data-m-del]").forEach(b => b.onclick = async () => {
+            if (!confirm("Delete model config?")) return;
+            await api(`/api/v1/admin/models/${b.dataset.mDel}`, { method: "DELETE" });
+            renderSection("models");
+          });
+        } else if (sec === "providers") {
+          const d = await api("/api/v1/admin/providers");
+          contentEl.innerHTML = `
+            <div class="card" style="margin-bottom:14px;">
+              <strong>Add Provider</strong>
+              <div class="row" style="margin-top:8px;">
+                <input id="p-name" placeholder="name" />
+                <select id="p-type"><option value="ollama">ollama</option><option value="openai_compat">openai_compat</option><option value="llama_server">llama_server</option><option value="groq">groq</option><option value="gemini">gemini</option><option value="anthropic">anthropic</option></select>
+                <input id="p-url" placeholder="https://.../v1" />
+                <input id="p-key" type="password" placeholder="API key (stored masked)" />
+                <button id="p-add" class="btn btn-primary">Add</button>
+              </div>
+            </div>
+            <div class="card table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Base URL</th><th>Key</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+              ${d.providers.map(p => `<tr>
+                <td><strong>${esc(p.name)}</strong></td><td>${esc(p.provider_type)}</td><td class="mono">${esc(p.base_url)}</td>
+                <td class="mono">${esc(p.api_key_masked || "none")}</td>
+                <td><span class="badge ${p.enabled ? "b-ok" : "b-err"}">${p.enabled ? "Enabled" : "Disabled"}</span></td>
+                <td><button class="btn" data-p-test="${esc(p.id)}">Test</button>
+                <button class="btn btn-danger" data-p-del="${esc(p.id)}">Delete</button></td></tr>`).join("")}
+            </tbody></table></div><div id="p-test-out" style="margin-top:10px;"></div>`;
+          document.getElementById("p-add").onclick = async () => {
+            await api("/api/v1/admin/providers", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({
+              name: document.getElementById("p-name").value,
+              provider_type: document.getElementById("p-type").value,
+              base_url: document.getElementById("p-url").value,
+              api_key: document.getElementById("p-key").value || null,
+            })});
+            renderSection("providers");
+          };
+          contentEl.querySelectorAll("[data-p-test]").forEach(b => b.onclick = async () => {
+            const res = await api(`/api/v1/admin/providers/${b.dataset.pTest}/test`, { method: "POST" });
+            document.getElementById("p-test-out").innerHTML = `<div class="card">Test <strong>${esc(res.name)}</strong>: <span class="badge ${res.reachable ? "b-ok" : "b-err"}">${res.reachable ? "Reachable" : "Failed"}</span> · ${res.latency_ms} ms ${esc(res.error)}</div>`;
+          });
+          contentEl.querySelectorAll("[data-p-del]").forEach(b => b.onclick = async () => {
+            if (!confirm("Delete provider?")) return;
+            await api(`/api/v1/admin/providers/${b.dataset.pDel}`, { method: "DELETE" });
+            renderSection("providers");
+          });
+        } else if (sec === "agents") {
+          const d = await api("/api/v1/admin/agents");
+          const rt = d.runtime;
+          contentEl.innerHTML = `
+            ${kvCard("Agent Runtime Configuration", [
+              ["Primary Model", rt.primary_model],
+              ["Fast Model", rt.fast_model],
+              ["Heavy Model", rt.heavy_model],
+              ["Vision Model", rt.vision_model],
+              ["Smart Routing", boolBadge(rt.routing_enabled, "On", "Off"), true],
+              ["Max Steps / Task", rt.max_steps],
+              ["Task Timeout", `${rt.task_timeout_seconds} s`],
+              ["Approval Timeout", `${rt.approval_timeout_seconds} s`],
+              ["Context Window", `${Number(rt.context_window).toLocaleString()} tokens`],
+              ["Context Prune Ratio", `${Math.round(rt.context_prune_ratio * 100)}%`],
+              ["Scheduled Jobs", d.scheduled_jobs_count],
+            ])}
+            <div class="card table-wrap"><div style="font-weight:700;margin-bottom:8px;">Recent Task Runs</div><table><thead><tr><th>Run ID</th><th>Status</th><th>Steps</th><th>Started</th><th>Completed</th></tr></thead><tbody>
+              ${d.recent_runs.map(r => `<tr><td class="mono">${esc(String(r.id).slice(0,8))}</td><td><span class="badge ${r.status === "completed" ? "b-ok" : (r.status === "failed" ? "b-err" : "b-warn")}">${esc(r.status)}</span></td><td>${r.step_count}</td><td class="mono">${esc(String(r.started_at).slice(0,19).replace("T"," "))}</td><td class="mono">${esc(r.completed_at ? String(r.completed_at).slice(0,19).replace("T"," ") : "—")}</td></tr>`).join("") || '<tr><td colspan="5" style="color:var(--muted);">No task runs yet.</td></tr>'}
+            </tbody></table></div>`;
+        } else if (sec === "mcp") {
+          const d = await api("/api/v1/admin/mcp");
+          contentEl.innerHTML = `
+            <div class="grid" style="margin-bottom:14px;">
+              ${d.servers.map(s => `<div class="card"><div class="kpi-label">${esc(s.name)}</div><div class="kpi-val" style="font-size:1.1rem;"><span class="badge ${s.status === "ready" ? "b-ok" : "b-err"}">${esc(s.status)}</span></div><div class="kpi-label">${s.tools_enabled}/${s.tools_total} tools enabled</div></div>`).join("")}
+            </div>
+            <div class="card table-wrap"><table><thead><tr><th>Tool</th><th>Server</th><th>Tier</th><th>Status</th><th>Toggle</th></tr></thead><tbody>
+              ${d.tools.map(t => `<tr><td class="mono">${esc(t.name)}</td><td>${esc(t.server_name)}</td><td><span class="badge ${t.risk_tier >= 2 ? "b-err" : (t.risk_tier === 1 ? "b-warn" : "b-ok")}">T${t.risk_tier}</span></td><td>${t.enabled ? "Enabled" : "Disabled"}</td><td><button class="btn" data-tool="${esc(t.name)}" data-en="${!t.enabled}">${t.enabled ? "Disable" : "Enable"}</button></td></tr>`).join("")}
+            </tbody></table></div>`;
+          contentEl.querySelectorAll("[data-tool]").forEach(b => b.onclick = async () => {
+            await api("/api/v1/tools", { method: "PATCH", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ name: b.dataset.tool, enabled: b.dataset.en === "true" }) });
+            renderSection("mcp");
+          });
+        } else if (sec === "analytics") {
+          const d = await api(`/api/v1/admin/analytics?days=${days}`);
+          contentEl.innerHTML = `
+            <div class="row"><button id="csv-btn" class="btn btn-primary">Export CSV (${days}d)</button></div>
+            <div class="grid">
+              ${kpi("Total Requests", d.total_requests)}
+              ${kpi("Error Rate", `${(d.error_rate * 100).toFixed(1)}%`)}
+              ${kpi("Tokens Consumed", d.tokens_consumed)}
+              ${kpi("Tool Executions", d.tool_executions, `Avg ${d.avg_tool_ms} ms`)}
+            </div>
+            <div class="card" style="margin-top:14px;"><strong>Daily Requests</strong>${barChartSvg(d.daily_requests, "date", "count")}</div>`;
+          document.getElementById("csv-btn").onclick = async () => {
+            const r = await fetch(`/api/v1/admin/analytics/export?days=${days}`, { headers: headers() });
+            const blob = await r.blob();
+            const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `liteagent_analytics_${days}d.csv`; a.click();
+          };
+        } else if (sec === "performance") {
+          const d = await api(`/api/v1/admin/performance?days=${days}`);
+          const l = d.latency;
+          const cacheRows = Object.entries(d.cache_stats || {});
+          const modelRows = Object.entries(d.model_distribution || {});
+          contentEl.innerHTML = `
+            <div class="grid">
+              ${kpi("Avg TTFT", l.avg_ttft_ms != null ? `${l.avg_ttft_ms} ms` : "—")}
+              ${kpi("P50 Latency", l.p50_ms != null ? `${l.p50_ms} ms` : "—")}
+              ${kpi("P95 Latency", l.p95_ms != null ? `${l.p95_ms} ms` : "—")}
+              ${kpi("P99 Latency", l.p99_ms != null ? `${l.p99_ms} ms` : "—")}
+              ${kpi("Avg Tool Latency", `${d.avg_tool_ms} ms`)}
+              ${kpi("Error Rate", `${((d.error_rate || 0) * 100).toFixed(1)}%`)}
+            </div>
+            <div class="card table-wrap" style="margin-top:14px;">
+              <div style="font-weight:700;margin-bottom:8px;">In-Memory Cache Performance</div>
+              <table><thead><tr><th>Cache</th><th>Hits</th><th>Misses</th><th>Entries</th><th>Hit Rate</th></tr></thead><tbody>
+                ${cacheRows.map(([name, st]) => {
+                  const pct = Math.round(((st.hit_rate || 0) * 100));
+                  return `<tr>
+                    <td class="mono">${esc(name)}</td>
+                    <td>${st.hits ?? 0}</td>
+                    <td>${st.misses ?? 0}</td>
+                    <td>${st.entries ?? 0}</td>
+                    <td><div style="display:flex;align-items:center;gap:8px;"><div style="width:90px;height:8px;background:var(--elev);border-radius:999px;overflow:hidden;"><div style="width:${pct}%;height:100%;background:var(--ok);"></div></div><span class="mono">${pct}%</span></div></td>
+                  </tr>`;
+                }).join("") || '<tr><td colspan="5" style="color:var(--muted);">No cache stats yet.</td></tr>'}
+              </tbody></table>
+            </div>
+            <div class="card table-wrap" style="margin-top:14px;">
+              <div style="font-weight:700;margin-bottom:8px;">Model Usage Distribution (${days}d)</div>
+              <table><thead><tr><th>Model</th><th>Runs</th></tr></thead><tbody>
+                ${modelRows.map(([m, c]) => `<tr><td class="mono">${esc(m)}</td><td>${c}</td></tr>`).join("") || '<tr><td colspan="2" style="color:var(--muted);">No recorded runs yet.</td></tr>'}
+              </tbody></table>
+            </div>`;
+        } else if (sec === "health") {
+          const d = await api("/api/v1/admin/system-health");
+          const r = d.resources;
+          const srvEntries = Object.entries(d.mcp_servers || {});
+          contentEl.innerHTML = `
+            <div class="grid">
+              ${kpi("Hub Status", d.status.toUpperCase(), `v${d.version}`)}
+              ${kpi("Database", d.database.journal_mode.toUpperCase(), `Schema v${d.database.schema_version}`)}
+              ${kpi("LLM Provider", d.provider_reachable ? "Online" : "Offline")}
+              ${kpi("Scheduler", d.scheduler_running ? "Running" : "Stopped")}
+              ${kpi("Redis", d.redis_configured ? "Connected" : "Not Used (In-Memory)")}
+              ${kpi("CPU", `${r.cpu_percent}%`)}
+              ${kpi("System RAM", `${r.ram_percent}%`, `${r.ram_used_gb}/${r.ram_total_gb} GB`)}
+              ${kpi("Hub RSS", `${r.hub_rss_mb} MB`, `Budget ${r.rss_budget_mb} MB`)}
+              ${kpi("Disk Free", `${r.disk_free_gb} GB`, `of ${r.disk_total_gb} GB`)}
+            </div>
+            <div style="font-weight:700;margin:16px 0 10px;">MCP Servers (${srvEntries.length})</div>
+            <div class="grid">
+              ${srvEntries.map(([name, status]) => `
+                <div class="card">
+                  <div class="kpi-label mono">${esc(name)}</div>
+                  <div style="margin-top:4px;"><span class="badge ${status === "ready" ? "b-ok" : "b-err"}">${esc(status)}</span></div>
+                </div>`).join("")}
+            </div>`;
+        } else if (sec === "security") {
+          const d = await api("/api/v1/admin/security");
+          const allPerms = [...new Set(Object.values(d.rbac_matrix || {}).flat())];
+          const roles = Object.entries(d.rbac_matrix || {});
+          contentEl.innerHTML = `
+            <div class="row">
+              <button id="sec-estop" class="btn btn-danger">Emergency Stop</button>
+              ${d.emergency_stopped ? `<button id="sec-reset" class="btn">Reset Stop</button>` : ""}
+            </div>
+            ${kvCard("Security Controls", [
+              ["Authentication", d.auth_mode],
+              ["Listen Address", `${d.host}:${d.port}`],
+              ["Loopback-Only Default", boolBadge(d.loopback_only_default, "Yes", "No"), true],
+              ["Host PC Control", boolBadge(d.host_control_enabled, "Enabled", "Disabled"), true],
+              ["Tier 1 Approval Gate", boolBadge(d.tier1_require_approval, "Required", "Auto"), true],
+              ["Emergency Stop", boolBadge(!d.emergency_stopped, "Clear", "ENGAGED"), true],
+            ])}
+            <div class="card" style="margin-bottom:14px;">
+              <div style="font-weight:700;margin-bottom:8px;">Allowed Filesystem Roots</div>
+              ${(d.allowed_roots || []).map(p => `<div class="mono" style="padding:6px 10px;background:var(--elev);border-radius:8px;margin-bottom:6px;">${esc(p)}</div>`).join("") || '<div style="color:var(--muted);">None</div>'}
+            </div>
+            <div class="card table-wrap">
+              <div style="font-weight:700;margin-bottom:8px;">RBAC Permission Matrix</div>
+              <table><thead><tr><th>Role</th>${allPerms.map(p => `<th>${esc(p.replace(/_/g, " "))}</th>`).join("")}</tr></thead><tbody>
+                ${roles.map(([role, perms]) => `<tr>
+                  <td><span class="badge b-info">${esc(role)}</span></td>
+                  ${allPerms.map(p => `<td>${perms.includes(p) ? '<span class="badge b-ok">✓</span>' : '<span style="color:var(--muted);">—</span>'}</td>`).join("")}
+                </tr>`).join("")}
+              </tbody></table>
+            </div>`;
+          document.getElementById("sec-estop").onclick = async () => {
+            if (!confirm("Engage Emergency Stop across all tasks and devices?")) return;
+            await api("/api/v1/tasks/emergency-stop", { method: "POST" });
+            renderSection("security");
+          };
+          const rst = document.getElementById("sec-reset");
+          if (rst) rst.onclick = async () => { await api("/api/v1/tasks/emergency-stop/reset", { method: "POST" }); renderSection("security"); };
+        } else if (sec === "config") {
+          const d = await api("/api/v1/admin/configuration");
+          contentEl.innerHTML = `
+            ${kvCard("Server & Authentication", [
+              ["Host", d.host],
+              ["Port", d.port],
+              ["Allow Non-Loopback", boolBadge(d.allow_non_loopback, "True", "False"), true],
+              ["Admin Username", d.admin_username || "admin"],
+              ["Admin Password", '<span class="badge b-warn">REDACTED</span>', true],
+              ["Master API Token", '<span class="badge b-warn">REDACTED</span>', true],
+            ])}
+            ${kvCard("AI Models & Routing", [
+              ["LLM Base URL", d.llm_base_url],
+              ["Primary Model", d.model],
+              ["Fast Model", d.fast_model],
+              ["Heavy Model", d.heavy_model],
+              ["Vision Model", d.vision_model],
+              ["Embedding Model", `${d.embedding_model} (${d.embedding_dim} dims)`],
+              ["Smart Routing", boolBadge(d.routing_enabled, "On", "Off"), true],
+            ])}
+            ${kvCard("Execution Limits & Control", [
+              ["Host Control", boolBadge(d.host_control_enabled, "Enabled", "Disabled"), true],
+              ["Headless Browser", boolBadge(d.browser_headless, "Headless", "Visible"), true],
+              ["Max Steps", d.max_steps],
+              ["Task Timeout", `${d.task_timeout_seconds} s`],
+              ["Approval Timeout", `${d.approval_timeout_seconds} s`],
+              ["Context Window", `${Number(d.context_window).toLocaleString()} tokens`],
+              ["Prune Ratio", `${Math.round(d.context_prune_ratio * 100)}%`],
+            ])}
+            <div class="card">
+              <div style="font-weight:700;margin-bottom:8px;">Allowed Filesystem Roots</div>
+              ${(d.allowed_roots || []).map(p => `<div class="mono" style="padding:6px 10px;background:var(--elev);border-radius:8px;margin-bottom:6px;">${esc(p)}</div>`).join("")}
+            </div>`;
+        } else if (sec === "audit") {
+          const d = await api("/api/v1/admin/audit-logs?limit=50");
+          contentEl.innerHTML = `
+            <div class="card table-wrap" style="margin-bottom:14px;"><strong>Admin Audit Logs</strong><table><thead><tr><th>Time</th><th>Admin</th><th>Action</th><th>Resource</th><th>Result</th></tr></thead><tbody>
+              ${d.admin_logs.map(a => `<tr><td class="mono">${esc(String(a.created_at).slice(0,19))}</td><td>${esc(a.admin_id)}</td><td class="mono">${esc(a.action)}</td><td class="mono">${esc(a.resource_type)}:${esc(String(a.resource_id).slice(0,8))}</td><td><span class="badge ${a.result === "ok" ? "b-ok" : "b-err"}">${esc(a.result)}</span></td></tr>`).join("") || '<tr><td colspan="5" style="color:var(--muted);">No admin events yet.</td></tr>'}
+            </tbody></table></div>
+            <div class="card table-wrap"><strong>Tool Audit Logs</strong><table><thead><tr><th>Time</th><th>Tool</th><th>Tier</th><th>Approval</th><th>ms</th></tr></thead><tbody>
+              ${d.tool_logs.map(t => `<tr><td class="mono">${esc(String(t.created_at).slice(0,19))}</td><td class="mono">${esc(t.tool_name)}</td><td>T${t.risk_tier}</td><td>${esc(t.approval_status)}</td><td>${t.duration_ms ?? 0}</td></tr>`).join("") || '<tr><td colspan="5" style="color:var(--muted);">No tool events yet.</td></tr>'}
+            </tbody></table></div>`;
+        }
+      const tsEl = document.getElementById("live-ts");
+      if (tsEl) tsEl.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      } catch (err) {
+        if (err.message !== "401" && err.message !== "403") {
+          contentEl.innerHTML = `<div class="card" style="border-color:var(--danger);">Error: ${esc(err.message)}</div>`;
+        }
+      }
+    }
+
+    let liveEnabled = true;
+    const liveBtn = document.getElementById("live-toggle-btn");
+    liveBtn.onclick = () => {
+      liveEnabled = !liveEnabled;
+      liveBtn.innerHTML = liveEnabled
+        ? '<span class="badge b-ok" style="margin-right:4px;">LIVE</span>10s'
+        : '<span class="badge b-warn" style="margin-right:4px;">PAUSED</span>';
+    };
+    setInterval(() => {
+      if (!liveEnabled || !token || document.hidden) return;
+      const activeTag = (document.activeElement?.tagName || "").toUpperCase();
+      if (activeTag === "INPUT" || activeTag === "SELECT" || activeTag === "TEXTAREA") return;
+      renderSection(current);
+    }, 10000);
+
+    document.getElementById("drawer-btn").onclick = () => {
+      if (window.innerWidth <= 860) sidebar.classList.toggle("open");
+      else sidebar.classList.toggle("collapsed");
+    };
+    document.getElementById("theme-btn").onclick = () => {
+      const html = document.documentElement;
+      html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+    };
+    document.getElementById("logout-btn").onclick = async () => {
+      if (token) {
+        try { await fetch("/api/v1/admin/logout", { method: "POST", headers: headers() }); } catch {}
+      }
+      token = ""; localStorage.removeItem("liteagent_admin_token"); showAuth("Signed out.");
+    };
+    document.getElementById("refresh-btn").onclick = () => renderSection(current);
+    daysEl.onchange = () => renderSection(current);
+    buildNav();
+    renderSection(current);
+  </script>
+</body>
+</html>

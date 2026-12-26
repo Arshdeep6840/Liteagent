@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
+import '../../core/theme.dart';
+import '../common/ui_components.dart';
 
 class MemoryScreen extends StatefulWidget {
   final LiteAgentApiClient apiClient;
@@ -17,6 +19,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
   List<Map<String, dynamic>> _memories = [];
   String _selectedCategory = 'all';
   bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -25,12 +28,17 @@ class _MemoryScreenState extends State<MemoryScreen> {
   }
 
   Future<void> _refresh() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final rows = await widget.apiClient.listMemories(
         category: _selectedCategory == 'all' ? null : _selectedCategory,
       );
       if (mounted) setState(() => _memories = rows);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Failed to load memories: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -47,7 +55,8 @@ class _MemoryScreenState extends State<MemoryScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<String>(
-              value: category,
+              initialValue: category,
+              decoration: const InputDecoration(labelText: 'Category'),
               items: const ['preference', 'project', 'fact', 'workflow']
                   .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                   .toList(),
@@ -55,8 +64,12 @@ class _MemoryScreenState extends State<MemoryScreen> {
                 if (v != null) category = v;
               },
             ),
-            const SizedBox(height: 8),
-            TextField(controller: ctrl, maxLines: 3),
+            const SizedBox(height: LiteAgentTokens.md),
+            TextField(
+              controller: ctrl,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Memory detail'),
+            ),
           ],
         ),
         actions: [
@@ -66,16 +79,20 @@ class _MemoryScreenState extends State<MemoryScreen> {
       ),
     );
     if (saved == true && ctrl.text.trim().isNotEmpty) {
-      if (existing == null) {
-        await widget.apiClient.createMemory(category: category, content: ctrl.text.trim());
-      } else {
-        await widget.apiClient.updateMemory(
-          existing['id'] as int,
-          category: category,
-          content: ctrl.text.trim(),
-        );
+      try {
+        if (existing == null) {
+          await widget.apiClient.createMemory(category: category, content: ctrl.text.trim());
+        } else {
+          await widget.apiClient.updateMemory(
+            existing['id'] as int,
+            category: category,
+            content: ctrl.text.trim(),
+          );
+        }
+        await _refresh();
+      } catch (e) {
+        if (mounted) setState(() => _error = 'Save failed: $e');
       }
-      await _refresh();
     }
     ctrl.dispose();
   }
@@ -87,6 +104,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
         title: const Text('Long-Term Memory'),
         actions: [
           IconButton(
+            tooltip: 'Add memory',
             icon: const Icon(Icons.add),
             onPressed: () => _openAddOrEditDialog(),
           ),
@@ -96,7 +114,10 @@ class _MemoryScreenState extends State<MemoryScreen> {
         children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: LiteAgentTokens.lg,
+              vertical: LiteAgentTokens.sm,
+            ),
             child: Row(
               children: _categories
                   .map(
@@ -115,46 +136,84 @@ class _MemoryScreenState extends State<MemoryScreen> {
                   .toList(),
             ),
           ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: LiteAgentTokens.lg),
+              child: ErrorBannerView(message: _error!, onRetry: _refresh),
+            ),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
-                : ListView.builder(
-                    itemCount: _memories.length,
-                    itemBuilder: (_, idx) {
-                      final mem = _memories[idx];
-                      final pinned = mem['pinned'] == true;
-                      return ListTile(
-                        title: Text('${mem['content']}'),
-                        subtitle: Text('${mem['category']}'),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
-                              onPressed: () async {
-                                await widget.apiClient.updateMemory(
-                                  mem['id'] as int,
-                                  pinned: !pinned,
-                                );
-                                await _refresh();
-                              },
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: () => _openAddOrEditDialog(existing: mem),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () async {
-                                await widget.apiClient.deleteMemory(mem['id'] as int);
-                                await _refresh();
-                              },
-                            ),
-                          ],
+                : _memories.isEmpty
+                    ? EmptyStateView(
+                        icon: Icons.psychology_outlined,
+                        title: 'No memories saved',
+                        subtitle: 'Store preferences, project context, or recurring workflows.',
+                        action: FilledButton.icon(
+                          onPressed: () => _openAddOrEditDialog(),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Add Memory'),
                         ),
-                      );
-                    },
-                  ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.all(LiteAgentTokens.lg),
+                        itemCount: _memories.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) {
+                          final mem = _memories[idx];
+                          final pinned = mem['pinned'] == true;
+                          return Card(
+                            child: ListTile(
+                              title: Text('${mem['content']}'),
+                              subtitle: Text('${mem['category']}'),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: pinned ? 'Unpin' : 'Pin',
+                                    icon: Icon(
+                                      pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                                      color: pinned ? LiteAgentTokens.accent : null,
+                                    ),
+                                    onPressed: () async {
+                                      try {
+                                        await widget.apiClient.updateMemory(
+                                          mem['id'] as int,
+                                          pinned: !pinned,
+                                        );
+                                        await _refresh();
+                                      } catch (e) {
+                                        if (mounted) {
+                                          setState(() => _error = 'Update failed: $e');
+                                        }
+                                      }
+                                    },
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Edit',
+                                    icon: const Icon(Icons.edit_outlined),
+                                    onPressed: () => _openAddOrEditDialog(existing: mem),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Delete',
+                                    icon: const Icon(Icons.delete_outline),
+                                    onPressed: () async {
+                                      try {
+                                        await widget.apiClient.deleteMemory(mem['id'] as int);
+                                        await _refresh();
+                                      } catch (e) {
+                                        if (mounted) {
+                                          setState(() => _error = 'Delete failed: $e');
+                                        }
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
           ),
         ],
       ),

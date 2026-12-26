@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/api_client.dart';
 import '../../core/secure_storage.dart';
+import '../../core/theme.dart';
 import '../automation/jobs_screen.dart';
 import '../device_control/device_control_screen.dart';
 import '../memory/memory_screen.dart';
@@ -15,6 +17,7 @@ class SettingsSheet extends StatefulWidget {
   final SecureConfigStore configStore;
   final String routePreference;
   final ValueChanged<String>? onRouteChanged;
+  final ThemeController? themeController;
   final VoidCallback onSaved;
 
   const SettingsSheet({
@@ -23,6 +26,7 @@ class SettingsSheet extends StatefulWidget {
     required this.configStore,
     this.routePreference = 'auto',
     this.onRouteChanged,
+    this.themeController,
     required this.onSaved,
   });
 
@@ -78,6 +82,89 @@ class _SettingsSheetState extends State<SettingsSheet> {
     }
   }
 
+  Future<void> _generatePersonalToken() async {
+    final url = _urlCtrl.text.trim();
+    if (url.isNotEmpty) widget.apiClient.baseUrl = url;
+    try {
+      final res = await widget.apiClient.generatePersonalToken(label: 'mobile-app');
+      final token = '${res['token'] ?? ''}';
+      if (!mounted || token.isEmpty) return;
+      final useIt = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Your Personal Token'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
+                ),
+                child: const Text(
+                  'Warning: Generating a new token creates a fresh account. All previous '
+                  'chats under another token will be lost from view unless you saved your '
+                  'old token. Only a one-way hash is stored, so keep this token secure to '
+                  'access your chats in the future on mobile and desktop.',
+                  style: TextStyle(fontSize: 12.5, height: 1.4),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.black26,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: SelectableText(
+                  token,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: token));
+                  HapticFeedback.selectionClick();
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('Token copied! Save it somewhere safe.'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text('Copy Token'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Close')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save & Use')),
+          ],
+        ),
+      );
+      if (useIt == true && mounted) {
+        _tokCtrl.text = token;
+        await widget.configStore.saveConfig(hubUrl: _urlCtrl.text, apiToken: token);
+        widget.apiClient.apiToken = token;
+        widget.onSaved();
+        await _load();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not generate token: $e')),
+        );
+      }
+    }
+  }
+
   @override
   void dispose() {
     _urlCtrl.dispose();
@@ -127,6 +214,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
               await _load();
             },
             child: const Text('Save Securely'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _generatePersonalToken,
+            icon: const Icon(Icons.key_outlined),
+            label: const Text('Generate Personal Token'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
@@ -294,6 +387,37 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
             ),
           const Divider(height: 28),
+          if (widget.themeController != null) ...[
+            const Text('Appearance', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            ValueListenableBuilder<ThemeMode>(
+              valueListenable: widget.themeController!,
+              builder: (_, mode, __) => SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: ThemeMode.dark,
+                    icon: Icon(Icons.dark_mode_outlined, size: 16),
+                    label: Text('Dark'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.light,
+                    icon: Icon(Icons.light_mode_outlined, size: 16),
+                    label: Text('Light'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.system,
+                    icon: Icon(Icons.brightness_auto_outlined, size: 16),
+                    label: Text('System'),
+                  ),
+                ],
+                selected: {mode},
+                onSelectionChanged: (sel) => widget.themeController!.setMode(sel.first),
+              ),
+            ),
+            const Divider(height: 28),
+          ],
+          const Text('Model Routing', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(value: 'auto', label: Text('Auto')),

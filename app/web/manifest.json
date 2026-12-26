@@ -1,11 +1,11 @@
 {
-    "name": "liteagent_app",
-    "short_name": "liteagent_app",
+    "name": "Lite Agent",
+    "short_name": "Lite Agent",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Local-first AI assistant for PC and mobile.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

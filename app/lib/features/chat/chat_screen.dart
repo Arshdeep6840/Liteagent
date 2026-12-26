@@ -2,19 +2,24 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 import '../../core/api_client.dart';
 import '../../core/secure_storage.dart';
+import '../../core/theme.dart';
 import '../approvals/approval_card.dart';
 import '../automation/jobs_screen.dart';
-import '../knowledge/knowledge_drawer.dart';
-import '../memory/memory_screen.dart';
+import '../common/ui_components.dart';
+import '../device_control/mobile_bridge.dart';
+import '../history/history_screen.dart';
 import '../offline/connectivity.dart';
 import '../offline/local_llm.dart';
 import '../offline/task_queue.dart';
 import '../settings/settings_sheet.dart';
+import '../tools/tools_hub_screen.dart';
 
 class ChatScreen extends StatefulWidget {
   final LiteAgentApiClient apiClient;
@@ -22,6 +27,7 @@ class ChatScreen extends StatefulWidget {
   final HubConnectivityWatcher? connectivityWatcher;
   final OfflineLocalLlmService? localLlm;
   final OfflineTaskQueue? taskQueue;
+  final ThemeController? themeController;
 
   const ChatScreen({
     super.key,
@@ -30,18 +36,21 @@ class ChatScreen extends StatefulWidget {
     this.connectivityWatcher,
     this.localLlm,
     this.taskQueue,
+    this.themeController,
   });
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _promptCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
   final _notifier = LocalApprovalNotifier();
   final List<Map<String, dynamic>> _sessions = [];
   final List<Map<String, dynamic>> _items = [];
   final List<Map<String, dynamic>> _approvals = [];
+  final Set<String> _resolvedApprovalIds = {};
   final List<String> _pendingImagesB64 = [];
 
   late final HubConnectivityWatcher _watcher;
@@ -50,15 +59,31 @@ class _ChatScreenState extends State<ChatScreen> {
   StreamSubscription<SseEvent>? _eventsSub;
   StreamSubscription<String>? _localSub;
   StreamSubscription<List<SharedMediaFile>>? _shareSub;
+  Timer? _tokenFlushTimer;
+  final StringBuffer _tokenBuf = StringBuffer();
 
+  int _tabIndex = 0;
   String? _sessionId;
+  String? _sessionTitle;
   String? _taskRunId;
+  String? _lastUserPrompt;
   String _routePreference = 'auto';
+  String _genStage = '';
   bool _streaming = false;
+
+  static const _shortcuts = <(IconData, String, String)>[
+    (Icons.auto_awesome_outlined, 'Ask anything', 'Give me a concise briefing on my PC status'),
+    (Icons.code_rounded, 'Write code', 'Write a clean Python script to organize files by extension'),
+    (Icons.notes_rounded, 'Summarize text', 'Summarize the latest notes in my workspace'),
+    (Icons.travel_explore_outlined, 'Research a topic', 'Search the web for the latest local LLM updates'),
+    (Icons.description_outlined, 'Analyze a file', 'List files in my workspace and highlight key docs'),
+    (Icons.task_alt_outlined, 'Create a task', 'Check my PC CPU, RAM, and free disk space'),
+  ];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _taskQueue = widget.taskQueue ?? OfflineTaskQueue();
     _watcher = widget.connectivityWatcher ??
         HubConnectivityWatcher(
@@ -91,6 +116,52 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted) setState(() {});
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _watcher.start();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _watcher.pause();
+    }
+  }
+
+  void _enqueueToken(String delta) {
+    _tokenBuf.write(delta);
+    _tokenFlushTimer ??= Timer(const Duration(milliseconds: 16), _flushTokens);
+  }
+
+  void _flushTokens() {
+    _tokenFlushTimer?.cancel();
+    _tokenFlushTimer = null;
+    if (_tokenBuf.isEmpty || !mounted || _items.isEmpty) return;
+    final chunk = _tokenBuf.toString();
+    _tokenBuf.clear();
+    final stick = _isNearBottom();
+    setState(() {
+      _genStage = 'Generating…';
+      _items.last['content'] = '${_items.last['content']}$chunk';
+    });
+    if (stick) _scrollToBottom();
+  }
+
+  bool _isNearBottom() {
+    if (!_scrollCtrl.hasClients) return true;
+    final max = _scrollCtrl.position.maxScrollExtent;
+    return (max - _scrollCtrl.position.pixels) < 140;
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollCtrl.hasClients) {
+        _scrollCtrl.animateTo(
+          _scrollCtrl.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   Future<void> _handleSharedFiles(List<SharedMediaFile> files) async {
     for (final f in files) {
       if (f.type == SharedMediaType.image) {
@@ -101,6 +172,21 @@ class _ChatScreenState extends State<ChatScreen> {
       } else if (f.type == SharedMediaType.text || f.type == SharedMediaType.url) {
         _promptCtrl.text = '${_promptCtrl.text} ${f.path}'.trim();
       }
+    }
+  }
+
+  Future<void> _pickAttachment() async {
+    try {
+      final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+      if (res == null || res.files.isEmpty) return;
+      final file = res.files.first;
+      final bytes = file.bytes ??
+          (file.path != null ? await File(file.path!).readAsBytes() : null);
+      if (bytes == null || !mounted) return;
+      setState(() => _pendingImagesB64.add(base64Encode(bytes)));
+      HapticFeedback.selectionClick();
+    } catch (_) {
+      // Ignore canceled/unsupported picker
     }
   }
 
@@ -121,28 +207,74 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  void _addApproval(Map<String, dynamic> data) {
+    final id = '${data['approval_id'] ?? ''}';
+    if (id.isEmpty || _resolvedApprovalIds.contains(id)) return;
+    if (_approvals.any((a) => '${a['approval_id']}' == id)) return;
+    setState(() => _approvals.add(data));
+  }
+
+  Future<void> _decideApproval(Map<String, dynamic> ap, String decision) async {
+    final id = '${ap['approval_id'] ?? ''}';
+    _resolvedApprovalIds.add(id);
+    if (mounted) {
+      setState(() {
+        _approvals.removeWhere((a) => '${a['approval_id']}' == id);
+      });
+    }
+    try {
+      await widget.apiClient.decideApproval(
+        approvalId: id,
+        decision: decision,
+      );
+    } catch (e) {
+      if (mounted) {
+        final msg = e.toString();
+        if (!msg.contains('404')) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Approval $decision failed: $e')),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Approval already resolved or expired.')),
+          );
+        }
+      }
+    }
+  }
+
   Future<void> _selectSession(String sessionId) async {
     await _eventsSub?.cancel();
     final page = await widget.apiClient.fetchSessionHistory(sessionId, limit: 50, offset: 0);
     if (!mounted) return;
+    final match = _sessions.where((s) => '${s['id']}' == sessionId);
     setState(() {
       _sessionId = sessionId;
+      _sessionTitle = match.isNotEmpty ? '${match.first['title']}' : 'Conversation';
+      _tabIndex = 0;
       _items
         ..clear()
         ..addAll(page.messages.map((m) => {'kind': 'message', ...m}))
         ..addAll(page.toolTraces.map((t) => {'kind': 'tool', ...t}));
       _approvals.clear();
     });
+    _scrollToBottom();
     _eventsSub = widget.apiClient.subscribeSessionEvents(sessionId).listen(
       (ev) {
         if (!mounted) return;
         if (ev.event == 'approval_required') {
-          setState(() => _approvals.add(ev.data));
-          _notifier.showApprovalAlert(
-            approvalId: '${ev.data['approval_id']}',
-            toolName: '${ev.data['tool_name']}',
-            riskTier: (ev.data['risk_tier'] as num?)?.toInt() ?? 1,
-          );
+          final id = '${ev.data['approval_id'] ?? ''}';
+          final wasNew = id.isNotEmpty &&
+              !_resolvedApprovalIds.contains(id) &&
+              !_approvals.any((a) => '${a['approval_id']}' == id);
+          _addApproval(ev.data);
+          if (wasNew) {
+            _notifier.showApprovalAlert(
+              approvalId: id,
+              toolName: '${ev.data['tool_name']}',
+              riskTier: (ev.data['risk_tier'] as num?)?.toInt() ?? 1,
+            );
+          }
         } else if (ev.event == 'done' && !_streaming) {
           _selectSession(sessionId);
         }
@@ -153,40 +285,53 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _newChat() {
     _eventsSub?.cancel();
+    HapticFeedback.selectionClick();
     setState(() {
+      _tabIndex = 0;
       _sessionId = null;
+      _sessionTitle = null;
+      _genStage = '';
       _items.clear();
       _approvals.clear();
     });
-  }
-
-  String? _resolvedModelOverride() {
-    if (_routePreference == 'fast') return 'qwen2.5:3b';
-    if (_routePreference == 'heavy') return 'llama3.1:8b';
-    return null;
   }
 
   void _send([String? overridePrompt]) {
     final prompt = (overridePrompt ?? _promptCtrl.text).trim();
     if (prompt.isEmpty || _streaming) return;
     _promptCtrl.clear();
+    _lastUserPrompt = prompt;
+    HapticFeedback.lightImpact();
 
     if (!_watcher.isOnline && widget.localLlm != null) {
       setState(() {
         _streaming = true;
+        _genStage = 'Offline local model…';
         _items.add({'kind': 'message', 'role': 'user', 'content': prompt});
         _items.add({'kind': 'message', 'role': 'assistant', 'content': ''});
       });
+      _scrollToBottom();
       _localSub = widget.localLlm!.generate(prompt).listen(
         (tok) {
-          if (!mounted) return;
-          setState(() => _items.last['content'] = '${_items.last['content']}$tok');
+          if (mounted) _enqueueToken(tok);
         },
         onDone: () {
-          if (mounted) setState(() => _streaming = false);
+          _flushTokens();
+          if (mounted) {
+            setState(() {
+              _streaming = false;
+              _genStage = '';
+            });
+          }
         },
         onError: (_) {
-          if (mounted) setState(() => _streaming = false);
+          _flushTokens();
+          if (mounted) {
+            setState(() {
+              _streaming = false;
+              _genStage = '';
+            });
+          }
         },
       );
       return;
@@ -197,27 +342,39 @@ class _ChatScreenState extends State<ChatScreen> {
 
     setState(() {
       _streaming = true;
+      _genStage = 'Thinking…';
+      _sessionTitle ??= prompt.length > 36 ? '${prompt.substring(0, 36)}…' : prompt;
       _items.add({'kind': 'message', 'role': 'user', 'content': prompt});
       _items.add({'kind': 'message', 'role': 'assistant', 'content': ''});
     });
+    _scrollToBottom();
 
     _chatSub = widget.apiClient
         .streamChat(
           prompt: prompt,
           sessionId: _sessionId,
-          modelOverride: _resolvedModelOverride(),
           images: images,
         )
         .listen(
       (ev) {
         if (!mounted) return;
+        if (ev.event == 'token') {
+          _enqueueToken('${ev.data['delta']}');
+          return;
+        }
+        _flushTokens();
         setState(() {
           if (ev.event == 'status') {
             _sessionId = ev.data['session_id']?.toString();
             _taskRunId = ev.data['task_run_id']?.toString();
-          } else if (ev.event == 'token') {
-            _items.last['content'] = '${_items.last['content']}${ev.data['delta']}';
+            final stage = '${ev.data['stage'] ?? ''}';
+            if (stage == 'waiting_approval') {
+              _genStage = 'Awaiting approval…';
+            } else if (stage == 'calling_tool') {
+              _genStage = 'Executing tool…';
+            }
           } else if (ev.event == 'tool_start') {
+            _genStage = 'Running ${ev.data['tool_name']}…';
             _items.insert(
               _items.length - 1,
               {
@@ -233,20 +390,43 @@ class _ChatScreenState extends State<ChatScreen> {
               _items[idx]['output_preview'] = ev.data['output_preview'];
               _items[idx]['ok'] = ev.data['ok'];
             }
+            _genStage = 'Thinking…';
           } else if (ev.event == 'approval_required') {
-            _approvals.add(ev.data);
+            _addApproval(ev.data);
+          } else if (ev.event == 'error') {
+            _items.last['content'] =
+                '${_items.last['content']}\n\n**Error:** ${ev.data['message']}';
+            _genStage = 'Failed';
+            _streaming = false;
           } else if (ev.event == 'done') {
             _streaming = false;
+            _genStage = '';
             _taskRunId = null;
           }
         });
         if (ev.event == 'done') _bootstrap();
       },
       onDone: () {
-        if (mounted) setState(() => _streaming = false);
+        _flushTokens();
+        if (mounted) {
+          setState(() {
+            _streaming = false;
+            if (_genStage != 'Failed') _genStage = '';
+          });
+        }
       },
-      onError: (_) {
-        if (mounted) setState(() => _streaming = false);
+      onError: (err) {
+        _flushTokens();
+        if (mounted) {
+          setState(() {
+            _streaming = false;
+            _genStage = 'Failed';
+            if (_items.isNotEmpty && _items.last['role'] == 'assistant') {
+              _items.last['content'] =
+                  '${_items.last['content']}\n\nCould not reach Hub ($err).';
+            }
+          });
+        }
       },
     );
   }
@@ -264,14 +444,36 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _stop() async {
     final runId = _taskRunId;
-    await _chatSub?.cancel();
-    await _localSub?.cancel();
-    if (runId != null) await widget.apiClient.cancelTask(runId);
-    if (mounted) setState(() => _streaming = false);
+    _taskRunId = null;
+    _tokenFlushTimer?.cancel();
+    _tokenFlushTimer = null;
+    _tokenBuf.clear();
+    if (mounted) {
+      setState(() {
+        _streaming = false;
+        _genStage = 'Stopped';
+      });
+    }
+    final chatSub = _chatSub;
+    _chatSub = null;
+    final localSub = _localSub;
+    _localSub = null;
+    unawaited(chatSub?.cancel() ?? Future<void>.value());
+    unawaited(localSub?.cancel() ?? Future<void>.value());
+    if (runId != null && runId.isNotEmpty) {
+      unawaited(
+        widget.apiClient
+            .cancelTask(runId)
+            .timeout(const Duration(seconds: 3))
+            .catchError((_) {}),
+      );
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tokenFlushTimer?.cancel();
     _chatSub?.cancel();
     _eventsSub?.cancel();
     _localSub?.cancel();
@@ -280,102 +482,378 @@ class _ChatScreenState extends State<ChatScreen> {
     if (widget.connectivityWatcher == null) _watcher.dispose();
     if (widget.taskQueue == null) _taskQueue.close();
     _promptCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
-  Widget _buildSidebar({bool closeOnSelect = false}) {
-    return Container(
-      width: 260,
-      color: const Color(0xFF111827),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text('Sessions', style: TextStyle(fontWeight: FontWeight.bold)),
+  Widget _buildWelcomeState() {
+    final theme = Theme.of(context);
+    final online = _watcher.isOnline;
+    return ListView(
+      padding: const EdgeInsets.symmetric(
+        horizontal: LiteAgentTokens.lg,
+        vertical: LiteAgentTokens.xl,
+      ),
+      children: [
+        const SizedBox(height: LiteAgentTokens.lg),
+        Center(
+          child: Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primary.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(Icons.bolt_rounded, size: 30, color: theme.colorScheme.primary),
+          ),
+        ),
+        const SizedBox(height: LiteAgentTokens.lg),
+        Text(
+          'How can I help today?',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          online
+              ? 'Private local AI assistant with PC & mobile controls.'
+              : 'Offline mode active — local model & queued tasks ready.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: LiteAgentTokens.xl),
+        GridView.count(
+          crossAxisCount: 2,
+          crossAxisSpacing: LiteAgentTokens.sm,
+          mainAxisSpacing: LiteAgentTokens.sm,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          childAspectRatio: 1.85,
+          children: [
+            for (final sc in _shortcuts)
+              Card(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(LiteAgentTokens.radiusLg),
+                  onTap: () => _send(sc.$3),
+                  child: Padding(
+                    padding: const EdgeInsets.all(LiteAgentTokens.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(sc.$1, size: 18, color: theme.colorScheme.primary),
+                        const SizedBox(height: 6),
+                        Text(
+                          sc.$2,
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                FilledButton.icon(
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMessageTile(Map<String, dynamic> item, int idx) {
+    final theme = Theme.of(context);
+    if (item['kind'] == 'tool') {
+      final tier = (item['risk_tier'] as num?)?.toInt() ?? 1;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Card(
+          child: ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+            leading: const Icon(Icons.build_outlined, size: 16),
+            title: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${item['tool_name']}',
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                RiskTierBadge(tier: tier),
+              ],
+            ),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SelectableText(
+                    '${item['output_preview'] ?? item['args'] ?? ''}',
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final isUser = item['role'] == 'user';
+    final content = '${item['content'] ?? ''}';
+    if (isUser) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          margin: const EdgeInsets.only(top: 12, bottom: 4, left: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+          constraints: const BoxConstraints(maxWidth: 640),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primary,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(18),
+              bottomRight: Radius.circular(6),
+            ),
+          ),
+          child: SelectableText(
+            content,
+            style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.4),
+          ),
+        ),
+      );
+    }
+
+    final isLast = idx == _items.length - 1;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (content.isNotEmpty) RichMessageView(text: content),
+          if (content.isEmpty && _streaming && isLast)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                _genStage.isEmpty ? 'Thinking…' : _genStage,
+                style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 14),
+              ),
+            ),
+          if (content.isNotEmpty && (!isLast || !_streaming))
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Copy response',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.copy_rounded, size: 17),
                   onPressed: () {
-                    _newChat();
-                    if (closeOnSelect) Navigator.of(context).pop();
+                    Clipboard.setData(ClipboardData(text: content));
+                    HapticFeedback.selectionClick();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Response copied'),
+                        duration: Duration(seconds: 1),
+                      ),
+                    );
                   },
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('New'),
+                ),
+                if (isLast && _lastUserPrompt != null)
+                  IconButton(
+                    tooltip: 'Regenerate response',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    onPressed: () => _send(_lastUserPrompt),
+                  ),
+                IconButton(
+                  tooltip: 'Share response',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.share_outlined, size: 17),
+                  onPressed: () => MobileDeviceBridge.shareText(content),
                 ),
               ],
             ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView.builder(
-              itemCount: _sessions.length,
-              itemBuilder: (_, idx) {
-                final s = _sessions[idx];
-                final id = '${s['id']}';
-                return ListTile(
-                  selected: id == _sessionId,
-                  dense: true,
-                  leading: const Icon(Icons.chat_bubble_outline, size: 16),
-                  title: Text(
-                    '${s['title']}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () {
-                    _selectSession(id);
-                    if (closeOnSelect) Navigator.of(context).pop();
-                  },
-                );
-              },
-            ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildEmptyState() {
-    const prompts = [
-      'List files in my workspace',
-      'Search my knowledge base',
-      'Explain SQLite WAL mode concisely',
-    ];
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  Widget _buildChatTab() {
+    final online = _watcher.isOnline;
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: LiteAgentTokens.lg,
+        title: Row(
           children: [
-            const Icon(Icons.bolt, size: 42, color: Color(0xFF0EA5E9)),
-            const SizedBox(height: 10),
-            const Text(
-              'Local-First AI Assistant',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            Icon(Icons.bolt_rounded, color: theme.colorScheme.primary, size: 22),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                _sessionTitle ?? 'Lite Agent',
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              _watcher.isOnline
-                  ? 'Connected to Hub with 3-tier HITL safety.'
-                  : 'Offline Mode — local chat & task queue active.',
-              style: TextStyle(color: Colors.grey.shade400),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: prompts
-                  .map(
-                    (p) => ActionChip(
-                      label: Text(p),
-                      onPressed: () => _send(p),
-                    ),
-                  )
-                  .toList(),
+            const SizedBox(width: 8),
+            Tooltip(
+              message: online ? 'Connected to Hub' : 'Offline Mode',
+              child: Icon(
+                Icons.circle,
+                size: 8,
+                color: online ? LiteAgentTokens.success : LiteAgentTokens.warning,
+              ),
             ),
           ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'New chat',
+            icon: const Icon(Icons.add_comment_outlined),
+            onPressed: _newChat,
+          ),
+        ],
+      ),
+      body: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: Column(
+              children: [
+                Expanded(
+                  child: _items.isEmpty
+                      ? _buildWelcomeState()
+                      : ListView.builder(
+                          controller: _scrollCtrl,
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: LiteAgentTokens.lg,
+                            vertical: LiteAgentTokens.sm,
+                          ),
+                          itemCount: _items.length,
+                          itemBuilder: (_, idx) => _buildMessageTile(_items[idx], idx),
+                        ),
+                ),
+                for (final ap in _approvals)
+                  Padding(
+                    key: ValueKey('ap_${ap['approval_id']}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: LiteAgentTokens.md,
+                      vertical: 4,
+                    ),
+                    child: ApprovalCard(
+                      approval: ap,
+                      onDecide: (decision, _) => _decideApproval(ap, decision),
+                    ),
+                  ),
+                if (_genStage.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: GenerationStatusPill(
+                      label: _genStage,
+                      icon: _genStage == 'Failed'
+                          ? Icons.error_outline
+                          : (_genStage.contains('approval')
+                              ? Icons.shield_outlined
+                              : Icons.auto_awesome),
+                      color: _genStage == 'Failed'
+                          ? LiteAgentTokens.danger
+                          : (_genStage.contains('approval') ? LiteAgentTokens.warning : null),
+                    ),
+                  ),
+                if (_pendingImagesB64.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: LiteAgentTokens.lg,
+                      vertical: 4,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: InputChip(
+                        avatar: const Icon(Icons.image_outlined, size: 16),
+                        label: Text('${_pendingImagesB64.length} image(s) attached'),
+                        onDeleted: () => setState(() => _pendingImagesB64.clear()),
+                      ),
+                    ),
+                  ),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      LiteAgentTokens.md,
+                      6,
+                      LiteAgentTokens.md,
+                      LiteAgentTokens.md,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        IconButton(
+                          tooltip: 'Attach image',
+                          icon: const Icon(Icons.attach_file_rounded),
+                          onPressed: _streaming ? null : _pickAttachment,
+                        ),
+                        Expanded(
+                          child: ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _promptCtrl,
+                            builder: (_, val, __) => TextField(
+                              controller: _promptCtrl,
+                              minLines: 1,
+                              maxLines: 5,
+                              textInputAction: TextInputAction.send,
+                              decoration: InputDecoration(
+                                hintText: online ? 'Message Lite Agent…' : 'Offline message…',
+                                suffixIcon: !online && val.text.trim().isNotEmpty
+                                    ? IconButton(
+                                        tooltip: 'Queue for Hub',
+                                        icon: const Icon(Icons.schedule_send_outlined),
+                                        onPressed: _queueForHub,
+                                      )
+                                    : null,
+                              ),
+                              onSubmitted: (_) => _send(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _streaming
+                            ? IconButton.filled(
+                                tooltip: 'Stop generation',
+                                style: IconButton.styleFrom(
+                                  backgroundColor: LiteAgentTokens.danger,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(46, 46),
+                                ),
+                                icon: const Icon(Icons.stop_rounded),
+                                onPressed: _stop,
+                              )
+                            : ValueListenableBuilder<TextEditingValue>(
+                                valueListenable: _promptCtrl,
+                                builder: (_, val, __) {
+                                  final canSend = val.text.trim().isNotEmpty;
+                                  return IconButton.filled(
+                                    tooltip: 'Send message',
+                                    style: IconButton.styleFrom(
+                                      minimumSize: const Size(46, 46),
+                                    ),
+                                    icon: const Icon(Icons.arrow_upward_rounded),
+                                    onPressed: canSend ? () => _send() : null,
+                                  );
+                                },
+                              ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -383,195 +861,90 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final online = _watcher.isOnline;
+    final pages = [
+      _buildChatTab(),
+      HistoryScreen(
+        apiClient: widget.apiClient,
+        sessions: _sessions,
+        activeSessionId: _sessionId,
+        onSelectSession: _selectSession,
+        onNewChat: _newChat,
+        onRefresh: _bootstrap,
+      ),
+      ToolsHubScreen(apiClient: widget.apiClient),
+      SettingsSheet(
+        apiClient: widget.apiClient,
+        configStore: widget.configStore,
+        routePreference: _routePreference,
+        themeController: widget.themeController,
+        onRouteChanged: (val) => setState(() => _routePreference = val),
+        onSaved: _bootstrap,
+      ),
+    ];
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth > 900;
-        return Scaffold(
-          drawer: isWide ? null : Drawer(child: SafeArea(child: _buildSidebar(closeOnSelect: true))),
-          appBar: AppBar(
-            title: Row(
+        if (isWide) {
+          return Scaffold(
+            body: Row(
               children: [
-                const Text('LiteAgent'),
-                const SizedBox(width: 10),
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: Icon(
-                    Icons.circle,
-                    size: 10,
-                    color: online ? Colors.greenAccent : Colors.amber,
-                  ),
-                  label: Text(online ? 'Online' : 'Offline', style: const TextStyle(fontSize: 12)),
+                NavigationRail(
+                  selectedIndex: _tabIndex,
+                  labelType: NavigationRailLabelType.all,
+                  onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                  destinations: const [
+                    NavigationRailDestination(
+                      icon: Icon(Icons.chat_bubble_outline),
+                      selectedIcon: Icon(Icons.chat_bubble),
+                      label: Text('Chat'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.history),
+                      label: Text('History'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.extension_outlined),
+                      selectedIcon: Icon(Icons.extension),
+                      label: Text('Tools'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.tune_outlined),
+                      selectedIcon: Icon(Icons.tune),
+                      label: Text('Settings'),
+                    ),
+                  ],
                 ),
+                const VerticalDivider(width: 1),
+                Expanded(child: IndexedStack(index: _tabIndex, children: pages)),
               ],
             ),
-            actions: [
-              IconButton(
-                tooltip: 'Knowledge (RAG)',
-                icon: const Icon(Icons.folder_outlined),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => KnowledgeDrawer(apiClient: widget.apiClient)),
-                ),
+          );
+        }
+        return Scaffold(
+          body: IndexedStack(index: _tabIndex, children: pages),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _tabIndex,
+            onDestinationSelected: (i) => setState(() => _tabIndex = i),
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.chat_bubble_outline),
+                selectedIcon: Icon(Icons.chat_bubble),
+                label: 'Chat',
               ),
-              IconButton(
-                tooltip: 'Long-Term Memory',
-                icon: const Icon(Icons.psychology_outlined),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => MemoryScreen(apiClient: widget.apiClient)),
-                ),
+              NavigationDestination(
+                icon: Icon(Icons.history),
+                label: 'History',
               ),
-              IconButton(
-                tooltip: 'Scheduled Jobs',
-                icon: const Icon(Icons.schedule_outlined),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => JobsScreen(apiClient: widget.apiClient)),
-                ),
+              NavigationDestination(
+                icon: Icon(Icons.extension_outlined),
+                selectedIcon: Icon(Icons.extension),
+                label: 'Tools',
               ),
-              IconButton(
-                tooltip: 'Status & Settings',
-                icon: const Icon(Icons.tune),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => SettingsSheet(
-                      apiClient: widget.apiClient,
-                      configStore: widget.configStore,
-                      routePreference: _routePreference,
-                      onRouteChanged: (val) => setState(() => _routePreference = val),
-                      onSaved: _bootstrap,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          body: Row(
-            children: [
-              if (isWide) _buildSidebar(),
-              Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 860),
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: _items.isEmpty
-                              ? _buildEmptyState()
-                              : ListView.builder(
-                                  padding: const EdgeInsets.all(14),
-                                  itemCount: _items.length,
-                                  itemBuilder: (_, idx) {
-                                    final item = _items[idx];
-                                    if (item['kind'] == 'tool') {
-                                      return Card(
-                                        margin: const EdgeInsets.symmetric(vertical: 4),
-                                        child: ExpansionTile(
-                                          leading: const Icon(Icons.build_outlined, size: 18),
-                                          title: Text(
-                                            'Tool: ${item['tool_name']} (Tier ${item['risk_tier']})',
-                                          ),
-                                          children: [
-                                            Padding(
-                                              padding: const EdgeInsets.all(10),
-                                              child: SelectableText(
-                                                '${item['output_preview'] ?? item['args'] ?? ''}',
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }
-                                    final isUser = item['role'] == 'user';
-                                    return Align(
-                                      alignment:
-                                          isUser ? Alignment.centerRight : Alignment.centerLeft,
-                                      child: Container(
-                                        margin: const EdgeInsets.symmetric(vertical: 4),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 10,
-                                        ),
-                                        constraints: const BoxConstraints(maxWidth: 680),
-                                        decoration: BoxDecoration(
-                                          color: isUser
-                                              ? const Color(0xFF0284C7)
-                                              : const Color(0xFF1E293B),
-                                          border: isUser
-                                              ? null
-                                              : Border.all(color: const Color(0xFF334155)),
-                                          borderRadius: BorderRadius.circular(14),
-                                        ),
-                                        child: SelectableText('${item['content']}'),
-                                      ),
-                                    );
-                                  },
-                                ),
-                        ),
-                        for (final ap in _approvals)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                            child: ApprovalCard(
-                              approval: ap,
-                              onDecide: (decision, modifiedArgs) async {
-                                await widget.apiClient.decideApproval(
-                                  approvalId: '${ap['approval_id']}',
-                                  decision: decision,
-                                  modifiedArgs: modifiedArgs,
-                                );
-                                if (mounted) {
-                                  setState(() => _approvals.remove(ap));
-                                }
-                              },
-                            ),
-                          ),
-                        if (_pendingImagesB64.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Chip(
-                                avatar: const Icon(Icons.image_outlined, size: 16),
-                                label: Text('${_pendingImagesB64.length} image(s) attached'),
-                                onDeleted: () => setState(() => _pendingImagesB64.clear()),
-                              ),
-                            ),
-                          ),
-                        Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _promptCtrl,
-                                  decoration: const InputDecoration(hintText: 'Ask LiteAgent…'),
-                                  onSubmitted: (_) => _send(),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              if (!online)
-                                OutlinedButton(
-                                  onPressed: _queueForHub,
-                                  child: const Text('Queue for Hub'),
-                                ),
-                              if (!online) const SizedBox(width: 8),
-                              _streaming
-                                  ? FilledButton.icon(
-                                      onPressed: _stop,
-                                      style: FilledButton.styleFrom(backgroundColor: Colors.red),
-                                      icon: const Icon(Icons.stop, size: 18),
-                                      label: const Text('Stop'),
-                                    )
-                                  : FilledButton.icon(
-                                      onPressed: _send,
-                                      icon: const Icon(Icons.send, size: 18),
-                                      label: const Text('Send'),
-                                    ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              NavigationDestination(
+                icon: Icon(Icons.tune_outlined),
+                selectedIcon: Icon(Icons.tune),
+                label: 'Settings',
               ),
             ],
           ),

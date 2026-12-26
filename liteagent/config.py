@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     port: int = Field(default=8000, ge=1, le=65535)
     allow_non_loopback: bool = Field(default=False)
     api_token: SecretStr = Field(..., description="Minimum 32-character Bearer API token.")
+    admin_username: str = Field(default="admin", min_length=1, max_length=64)
+    admin_password: SecretStr | None = Field(
+        default=None,
+        description="Admin dashboard login password (configured in .env).",
+    )
 
     db_path: Path = Field(default=Path("data/liteagent.db"))
     workspace_root: Path = Field(default=Path("workspace"))
