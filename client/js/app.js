@@ -4,6 +4,7 @@ import { icon } from "./icons.js";
 import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { createPermissionsPanel } from "./permissions.js";
 import { createDeveloperProfileWidget } from "./profile.js";
+import { createVoiceAssistant } from "./voice.js";
 
 const STORAGE = {
   token: "liteagent_token",
@@ -140,7 +141,11 @@ const els = {
   settingsModalBox: $("settings-modal-box"),
   settingsTabGeneral: $("settings-tab-general"),
   settingsTabPermissions: $("settings-tab-permissions"),
+  settingsTabVoice: $("settings-tab-voice"),
   permPanelRoot: $("perm-panel-root"),
+  voicePanelRoot: $("voice-panel-root"),
+  voiceMicBtn: $("voice-mic-btn"),
+  voiceStatePill: $("voice-state-pill"),
   settingsCloseBtn: $("settings-close-btn"),
   settingsDoneBtn: $("settings-done-btn"),
   themeSegment: $("theme-segment"),
@@ -1036,6 +1041,10 @@ async function submitPrompt(promptText, images = []) {
         } else if (ev === "approval_required") {
           activity.setState("waiting", "Waiting for your approval");
           renderApprovalCard(data, shell.approvalSlot);
+          if (voiceAssistant?.isTtsEnabled()) {
+            const label = String(data.tool_name || "this action").replace(/_/g, " ");
+            voiceAssistant.speak(`Confirmation required before executing ${label}. Please approve or reject in the interface.`);
+          }
         } else if (ev === "tool_result") {
           activity.setState("running", "Processing results");
           if (currentStepHandle) {
@@ -1074,6 +1083,9 @@ async function submitPrompt(promptText, images = []) {
         activity.setState("failed", "Stopped", "square");
       } else {
         activity.setState("done", activity.hasSteps() ? "Task completed" : "Response completed");
+        if (accText && voiceAssistant?.isTtsEnabled()) {
+          voiceAssistant.speak(accText);
+        }
       }
     }
     activity.setDuration(performance.now() - startedAt);
@@ -1432,9 +1444,12 @@ const permissionsPanel = createPermissionsPanel({
 
 function switchSettingsTab(tab) {
   const isPerm = tab === "permissions";
+  const isVoice = tab === "voice";
   els.settingsModalBox.classList.toggle("modal-wide", isPerm);
-  els.settingsTabGeneral.classList.toggle("hidden", isPerm);
+  els.settingsTabGeneral.classList.toggle("hidden", isPerm || isVoice);
   els.settingsTabPermissions.classList.toggle("hidden", !isPerm);
+  els.settingsTabVoice?.classList.toggle("hidden", !isVoice);
+  if (isVoice) voiceAssistant?.load();
   els.settingsModal.querySelectorAll(".modal-tab").forEach((btn) => {
     const active = btn.dataset.stab === tab;
     btn.classList.toggle("active", active);
@@ -1767,6 +1782,7 @@ function startNewChat() {
 }
 
 let profileWidget = null;
+let voiceAssistant = null;
 
 // ==================== BOOT ====================
 async function boot() {
@@ -1782,9 +1798,21 @@ async function boot() {
     bodyEl: $("profile-modal-body"),
     closeBtn: $("profile-close-btn"),
   });
+  voiceAssistant = createVoiceAssistant({
+    getToken: () => state.token,
+    micBtn: els.voiceMicBtn,
+    statusPill: els.voiceStatePill,
+    settingsRoot: els.voicePanelRoot,
+    toast,
+    onCommand: (text) => {
+      if (state.streaming) stopGeneration();
+      submitPrompt(text, []);
+    },
+  });
 
   await Promise.all([checkHealth(), refreshIdentity()]);
   await refreshSessions();
+  voiceAssistant.load({ render: false });
   if (state.token) {
     api.controlStatus(state.token).then((s) => setEmergencyStopUI(s.emergency_stopped)).catch(() => {});
   }

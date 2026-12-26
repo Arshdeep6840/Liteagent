@@ -33,6 +33,12 @@ voice = [
     "faster-whisper>=1.1.0",
     "piper-tts>=1.2.0",
 ]
+wakeword = [
+    "openwakeword>=0.6.0",
+    "onnxruntime>=1.19.0",
+    "numpy>=1.26.0",
+    "sounddevice>=0.5.0",
+]
 
 [project.scripts]
 liteagent = "liteagent.main:run"

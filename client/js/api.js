@@ -169,6 +169,42 @@ export const api = {
 
   metrics: (token) => request("/api/v1/metrics", { token }),
 
+  voiceStatus: (token) => request("/api/v1/voice/status", { token }),
+
+  getVoiceSettings: (token) => request("/api/v1/voice/settings", { token }),
+
+  saveVoiceSettings: (token, payload) =>
+    request("/api/v1/voice/settings", { method: "PUT", token, body: payload }),
+
+  prepareVoiceCommand: (token, text, wakePhrase = "Hey Lite") =>
+    request("/api/v1/voice/command", {
+      method: "POST",
+      token,
+      body: { text, wake_phrase: wakePhrase },
+    }),
+
+  async transcribeAudio(token, blob, filename = "command.webm") {
+    const fd = new FormData();
+    fd.append("file", blob, filename);
+    const resp = await fetch("/api/v1/voice/transcribe", {
+      method: "POST",
+      headers: baseHeaders(token),
+      body: fd,
+    });
+    if (!resp.ok) throw await parseError(resp);
+    return resp.json();
+  },
+
+  async speakText(token, text) {
+    const resp = await fetch("/api/v1/voice/speak", {
+      method: "POST",
+      headers: baseHeaders(token, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ text }),
+    });
+    if (!resp.ok) throw await parseError(resp);
+    return resp.blob();
+  },
+
   async streamChat(token, payload, { signal, onEvent }) {
     const resp = await fetch("/api/v1/chat/stream", {
       method: "POST",

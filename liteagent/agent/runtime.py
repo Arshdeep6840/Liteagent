@@ -90,7 +90,8 @@ def estimate_tokens(text: str) -> int:
 
 _FOLLOWUP_RE = re.compile(
     r"\b(?:it|its|that|this|those|these|them|above|previous|earlier|again|same|"
-    r"follow[- ]?up|more details|explain more|what about|and also|also)\b",
+    r"follow[- ]?up|more details|explain more|what about|and also|also|"
+    r"just|remember|told|said|gave|mentioned|last|before|code\s+word)\b",
     re.IGNORECASE,
 )
 
@@ -321,13 +322,20 @@ class AgentRuntime:
         if memory_context:
             sys_content += "\nContext:\n" + "\n".join(f"- {m}" for m in memory_context[:3])
         messages: list[dict[str, str]] = [{"role": "system", "content": sys_content}]
-        # Keep only compact recent paired context (<= 6 messages) for crisp latency.
-        if not is_standalone_query(prompt):
-            cleaned = [r for r in prior_history if str(r.get("role")) in {"user", "assistant"}]
-            while cleaned and str(cleaned[-1].get("role")) == "user":
-                cleaned.pop()
-            for r in cleaned[-6:]:
-                messages.append({"role": str(r["role"]), "content": str(r.get("content", ""))})
+        # Keep compact recent paired context (<= 6 messages, <= 2400 chars) so follow-ups
+        # always retain conversation memory with negligible prefill latency.
+        cleaned = [r for r in prior_history if str(r.get("role")) in {"user", "assistant"}]
+        while cleaned and str(cleaned[-1].get("role")) == "user":
+            cleaned.pop()
+        recent_turns: list[dict[str, str]] = []
+        used_chars = 0
+        for r in reversed(cleaned[-6:]):
+            c = str(r.get("content", ""))
+            if recent_turns and used_chars + len(c) > 2400:
+                break
+            recent_turns.append({"role": str(r["role"]), "content": c})
+            used_chars += len(c)
+        messages.extend(reversed(recent_turns))
         messages.append({"role": "user", "content": prompt})
         trace.prompt_ms = round((time.perf_counter() - t_prompt) * 1000.0, 2)
 
@@ -806,6 +814,165 @@ class AgentRuntime:
             ).model_dump(),
         )
 
+    async def _stream_news_flow(
+        self,
+        *,
+        intent: IntentDecision,
+        raw_prompt: str,
+        task_run_id: str,
+        session_id: str,
+        model_name: str,
+        all_tools: Sequence[Any],
+        unattended: bool,
+        owner_id: str,
+        trace: RequestTrace,
+        t_start: float,
+    ) -> AsyncIterator[ServerSentEvent]:
+        """Execute verified search_news deterministically (zero hallucination, full HITL)."""
+        news_ready = any(
+            t.name == "search_news" and t.available and t.enabled for t in all_tools
+        )
+        if not news_ready:
+            reply = (
+                "News search (`search_news`) is currently unavailable or disabled in LiteAgent. "
+                "I did not fabricate any headlines or substitute generic news website links. "
+                "Enable **web_search** in the MCP panel and try again."
+            )
+            async for ev in self._finish_direct_reply(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                model_name=model_name,
+                route="news",
+                reply=reply,
+                state_extra={"intent": "news", "search_news_available": False},
+            ):
+                yield ev
+            return
+
+        # Clean conversational filler so DDGS News receives a focused topic/location query.
+        query = intent.web_query or raw_prompt
+        query = re.sub(
+            r"^\s*(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:give\s+me|show\s+me|tell\s+me|"
+            r"get\s+me|fetch|bring\s+me|what(?:'s|\s+is|\s+are))\s+(?:the\s+)?",
+            "",
+            query,
+            flags=re.IGNORECASE,
+        )
+        query = re.sub(
+            r"\b(?:with\s+actual\s+headlines(?:\s+and\s+sources)?|"
+            r"with\s+sources(?:\s+and\s+links)?|today'?s|right\s+now)\b",
+            "",
+            query,
+            flags=re.IGNORECASE,
+        )
+        query = re.sub(r"\s+", " ", query).strip(" ?!.,") or "latest news"
+
+        emitted: asyncio.Queue[ServerSentEvent] = asyncio.Queue()
+
+        async def _emit(ev: ServerSentEvent) -> None:
+            self.event_bus.publish(session_id, ev)
+            await emitted.put(ev)
+
+        yield ServerSentEvent(
+            event="status",
+            data=SSEStatusEvent(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                stage="calling_tool",
+                step=1,
+                model=model_name,
+                route="news",
+            ).model_dump(),
+        )
+
+        t_tool = time.perf_counter()
+        news_task = asyncio.create_task(
+            self.mcp_client.execute_with_policy(
+                tool_name="search_news",
+                raw_args={"query": query, "max_results": 5, "timelimit": "d"},
+                task_run_id=task_run_id,
+                session_id=session_id,
+                step=1,
+                emit_event=_emit,
+                unattended=unattended,
+                owner_id=owner_id,
+            )
+        )
+        while not news_task.done():
+            try:
+                ev = await asyncio.wait_for(emitted.get(), timeout=0.15)
+                yield ev
+            except TimeoutError:
+                continue
+        out_raw, is_err = await news_task
+        tool_ms = (time.perf_counter() - t_tool) * 1000.0
+        trace.tool_ms = round(tool_ms, 2)
+        trace.exec_mode = "news_direct"
+        trace.llm_calls = 0
+        trace.tool_timings = [
+            {"tool_name": "search_news", "duration_ms": round(tool_ms, 1), "ok": not is_err}
+        ]
+        while not emitted.empty():
+            yield emitted.get_nowait()
+
+        if is_err:
+            reply = (
+                f"Could not run verified news search for **{query}**: {out_raw}\n\n"
+                "I did not invent any headlines or substitute generic news website links."
+            )
+            final_status = "failed"
+        else:
+            # Strip untrusted wrapper tags cleanly for display (raw data only, no LLM rewrite).
+            clean = re.sub(
+                r'^\[UNTRUSTED_EXTERNAL_CONTENT[^\]]*\]\s*|\s*\[/UNTRUSTED_EXTERNAL_CONTENT\]$',
+                "",
+                out_raw.strip(),
+            ).strip()
+            reply = f"## News Results — {query}\n\n{clean}"
+            final_status = "completed"
+
+        trace.ttft_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        trace.output_tokens = estimate_tokens(reply)
+        get_telemetry_store().record(
+            trace.finalize(t_start=t_start, status="ok" if final_status == "completed" else "error")
+        )
+        await self.db.add_message(
+            session_id=session_id,
+            role="assistant",
+            content=reply,
+            token_count=trace.output_tokens,
+        )
+        await self.db.update_task_run(
+            task_run_id,
+            status=final_status,
+            step_count=1,
+            state_json=json.dumps({"intent": "news", "query": query}),
+            completed=True,
+        )
+        await self.db.record_run_metric(
+            task_run_id=task_run_id,
+            model=model_name,
+            route_stage="news",
+            ttft_ms=trace.ttft_ms,
+            total_ms=trace.total_ms,
+            step_count=1,
+            first_attempt_valid=final_status == "completed",
+        )
+        self._active_tokens.pop(task_run_id, None)
+        yield ServerSentEvent(
+            event="token",
+            data=SSETokenEvent(delta=reply).model_dump(),
+        )
+        yield ServerSentEvent(
+            event="done",
+            data=SSEDoneEvent(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                total_steps=1,
+                status=final_status,
+            ).model_dump(),
+        )
+
     async def stream_chat(
         self,
         *,
@@ -903,6 +1070,24 @@ class AgentRuntime:
                 all_tools=all_tools,
                 unattended=unattended,
                 owner_id=owner_id,
+            ):
+                yield ev
+            return
+
+        # Deterministic verified news flow: always invoke search_news directly so small
+        # local models never fabricate headlines, dates, or URLs (10x faster too!).
+        if intent_decision is not None and intent_decision.is_news:
+            async for ev in self._stream_news_flow(
+                intent=intent_decision,
+                raw_prompt=prompt,
+                task_run_id=task_run_id,
+                session_id=session_id,
+                model_name=model_name,
+                all_tools=all_tools,
+                unattended=unattended,
+                owner_id=owner_id,
+                trace=trace,
+                t_start=t_start,
             ):
                 yield ev
             return

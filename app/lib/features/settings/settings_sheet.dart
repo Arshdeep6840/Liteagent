@@ -13,6 +13,7 @@ import '../memory/memory_screen.dart';
 import '../offline/model_manager.dart';
 import '../permissions/permissions_screen.dart';
 import '../profile/developer_profile.dart';
+import '../voice/voice_settings_screen.dart';
 
 class SettingsSheet extends StatefulWidget {
   final LiteAgentApiClient apiClient;
@@ -296,6 +297,16 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
             icon: const Icon(Icons.shield_outlined),
             label: const Text('Permissions & Approvals'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => VoiceSettingsScreen(apiClient: widget.apiClient),
+              ),
+            ),
+            icon: const Icon(Icons.mic_outlined),
+            label: const Text('Voice Assistant & Wake Word'),
           ),
           const Divider(height: 28),
           Text(

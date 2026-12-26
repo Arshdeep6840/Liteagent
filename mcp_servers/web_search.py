@@ -160,19 +160,13 @@ async def search_web(query: str, max_results: int = 5) -> str:
     return wrap_untrusted_content("ddgs_search", formatted)
 
 
-@mcp.tool()
-async def search_news(
+async def _search_news_impl(
     query: str,
     max_results: int = 5,
     timelimit: str = "d",
     timezone_offset_minutes: int | None = None,
 ) -> str:
-    """Search VERIFIED INDIVIDUAL NEWS ARTICLES via DuckDuckGo News (no API key, Tier 1).
-
-    Always use this for today's news, latest news, breaking news, or news about a
-    specific location. Rejects generic news portal homepages, deduplicates repeated
-    stories across outlets, and reports publication dates in local time.
-    """
+    """Core news search implementation with optional timezone offset override."""
     limit = max(1, min(max_results, 10))
     fetch_limit = min(20, max(limit * 3, 10))
     if timezone_offset_minutes is not None:
@@ -284,6 +278,25 @@ async def search_news(
             f"   Direct Article URL: {art['url']}"
         )
     return wrap_untrusted_content("ddgs_news", "\n".join(lines))
+
+
+@mcp.tool()
+async def search_news(
+    query: str,
+    max_results: int = 5,
+    timelimit: str = "d",
+) -> str:
+    """Search VERIFIED INDIVIDUAL NEWS ARTICLES via DuckDuckGo News (no API key, Tier 1).
+
+    Always use this for today's news, latest news, breaking news, or news about a
+    specific location. Rejects generic news portal homepages, deduplicates repeated
+    stories across outlets, and reports publication dates in the host's local time.
+    """
+    return await _search_news_impl(
+        query=query,
+        max_results=max_results,
+        timelimit=timelimit,
+    )
 
 
 @mcp.tool()

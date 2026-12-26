@@ -124,11 +124,25 @@ def _eval_math_ast(node: ast.AST) -> float:
     raise ValueError("Unsupported expression")
 
 
+_MATH_WORD_OPS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bmultiplied\s+by\b", re.IGNORECASE), " * "),
+    (re.compile(r"\bmultiply\s+by\b", re.IGNORECASE), " * "),
+    (re.compile(r"\btimes\b", re.IGNORECASE), " * "),
+    (re.compile(r"\bdivided\s+by\b", re.IGNORECASE), " / "),
+    (re.compile(r"\bto\s+the\s+power\s+of\b", re.IGNORECASE), " ** "),
+    (re.compile(r"\bplus\b", re.IGNORECASE), " + "),
+    (re.compile(r"\bminus\b", re.IGNORECASE), " - "),
+)
+
+
 def _try_safe_math(prompt: str) -> FastActionResult | None:
-    m = _MATH_PROMPT_RE.match(prompt)
+    prepared = prompt
+    for pat, repl in _MATH_WORD_OPS:
+        prepared = pat.sub(repl, prepared)
+    m = _MATH_PROMPT_RE.match(prepared)
     if not m:
         return None
-    raw_expr = m.group(1).strip()
+    raw_expr = re.sub(r"\s+", " ", m.group(1)).strip()
     if not any(ch in raw_expr for ch in "+-*/×x÷%^"):
         return None
     expr = raw_expr.replace("×", "*").replace("÷", "/").replace("^", "**")
@@ -148,6 +162,31 @@ def _try_safe_math(prompt: str) -> FastActionResult | None:
         )
     except Exception:
         return None
+
+
+def detect_fast_action_tool(prompt: str) -> tuple[str, str, int] | None:
+    """Return (tool_name, server_name, risk_tier) if prompt maps to a fast action."""
+    text = normalize_user_text((prompt or "").strip())
+    if not text or len(text) > 140:
+        return None
+    if _try_safe_math(text) is not None:
+        return ("calculator", "builtin", 0)
+    if _SEARCH_YT_RE.match(text) or _SEARCH_GOOGLE_RE.match(text):
+        return ("launch_application", "pc_control", 1)
+    m_open = _OPEN_RE.match(text)
+    if m_open:
+        target = m_open.group(1).strip().strip("'\"")
+        if resolve_web_url(target) is not None or (
+            os.name == "nt" and target.lower() in _DESKTOP_APPS_WIN
+        ):
+            return ("launch_application", "pc_control", 1)
+    if _STATUS_RE.match(text):
+        return ("get_system_status", "pc_control", 0)
+    if _WINDOWS_RE.match(text):
+        return ("list_windows", "pc_control", 0)
+    if _FILES_RE.match(text):
+        return ("list_files", "workspace_fs", 0)
+    return None
 
 
 @dataclass(slots=True)

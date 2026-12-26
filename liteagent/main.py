@@ -47,7 +47,12 @@ from liteagent.memory import MemoryStore
 from liteagent.rag.embedder import OllamaEmbedder
 from liteagent.rag.store import RAGStore
 from liteagent.scheduler import ProactiveScheduler
-from liteagent.voice import LazyPiperTTS, LazyWhisperSTT
+from liteagent.voice import (
+    LazyPiperTTS,
+    LazyWhisperSTT,
+    OpenWakeWordEngine,
+    VoiceCommandOrchestrator,
+)
 
 CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
 
@@ -132,10 +137,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.scheduler = scheduler
     app.state.stt = LazyWhisperSTT()
     app.state.tts = LazyPiperTTS()
+    app.state.wakeword = OpenWakeWordEngine()
+    app.state.voice_orchestrator = VoiceCommandOrchestrator()
 
     try:
         yield
     finally:
+        app.state.wakeword.unload()
         app.state.stt.unload()
         app.state.tts.unload()
         await scheduler.close()
@@ -192,6 +200,7 @@ app.include_router(rag.router)
 app.include_router(tools.router)
 app.include_router(events.router)
 app.include_router(voice.router)
+app.include_router(voice.ws_router)
 app.include_router(memory.router)
 app.include_router(jobs.router)
 app.include_router(metrics.router)

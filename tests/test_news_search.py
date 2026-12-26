@@ -12,6 +12,7 @@ from liteagent.control.permission_manager import categorize_tool
 from mcp_servers.web_search import (
     _is_duplicate_story,
     _is_individual_article_url,
+    _search_news_impl,
     search_news,
 )
 
@@ -151,7 +152,7 @@ async def test_search_news_filters_homepages_dedupes_and_orders_today_first() ->
     fake_ddgs = MagicMock()
     fake_ddgs.news.return_value = fake_items
     with patch("mcp_servers.web_search.DDGS", return_value=fake_ddgs):
-        out = await search_news("tech news", max_results=5, timezone_offset_minutes=330)
+        out = await _search_news_impl("tech news", max_results=5, timezone_offset_minutes=330)
 
     assert out.startswith('[UNTRUSTED_EXTERNAL_CONTENT source="ddgs_news"]')
     assert out.endswith("[/UNTRUSTED_EXTERNAL_CONTENT]")

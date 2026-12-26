@@ -13,7 +13,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from liteagent.agent.runtime import estimate_tokens
 from liteagent.config import Settings, get_settings
-from liteagent.control.fast_actions import try_fast_action
+from liteagent.control.fast_actions import detect_fast_action_tool, try_fast_action
 from liteagent.schemas import (
     ChatStreamRequest,
     SSEDoneEvent,
@@ -62,6 +62,7 @@ async def chat_stream(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     session: Annotated[dict[str, object], Depends(_resolve_session)],
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
 ) -> AsyncIterable[ServerSentEvent]:
     """Stream Pydantic AI execution (with optional vision & memory) over SSE."""
     db = request.app.state.db
@@ -79,10 +80,84 @@ async def chat_stream(
     from liteagent.perf import is_trivial_greeting
 
     # Fast-path deterministic actions (e.g. "open youtube", "pc status", "157 * 284") in <20ms
-    # BEFORE memory retrieval or model routing.
+    # AFTER checking PermissionManager & Emergency Stop (never bypass backend gates!).
     if not image_attachments and settings.host_control_enabled:
         t0 = time.perf_counter()
-        fast = await asyncio.to_thread(try_fast_action, body.prompt)
+        cand = detect_fast_action_tool(body.prompt)
+        allow_fast = True
+        if cand is not None and cand[0] != "calculator":
+            perm_mgr = getattr(request.app.state, "permission_manager", None)
+            if perm_mgr is not None:
+                decision = await perm_mgr.evaluate(
+                    owner_id=principal.user_id,
+                    tool_name=cand[0],
+                    server_name=cand[1],
+                    risk_tier=cand[2],
+                    args={},
+                )
+                if decision.action == "reject":
+                    model_name = body.model_override or settings.model
+                    blocked_msg = (
+                        f"Permission denied: `{cand[0]}` was **not** executed. "
+                        f"{decision.reason}"
+                    )
+                    await db.add_message(
+                        session_id=session_id,
+                        role="user",
+                        content=body.prompt,
+                        token_count=estimate_tokens(body.prompt),
+                    )
+                    task_run_id = await db.create_task_run(
+                        session_id=session_id,
+                        status="running",
+                        state_json=json.dumps(
+                            {"route": "fast_action_blocked", "tool": cand[0]}
+                        ),
+                    )
+                    await db.update_task_run(
+                        task_run_id,
+                        status="completed",
+                        step_count=0,
+                        state_json=json.dumps(
+                            {"route": "fast_action_blocked", "tool": cand[0]}
+                        ),
+                        completed=True,
+                    )
+                    await db.add_message(
+                        session_id=session_id,
+                        role="assistant",
+                        content=blocked_msg,
+                        token_count=estimate_tokens(blocked_msg),
+                    )
+                    yield ServerSentEvent(
+                        event="status",
+                        data=SSEStatusEvent(
+                            task_run_id=task_run_id,
+                            session_id=session_id,
+                            stage="planning",
+                            step=0,
+                            model=model_name,
+                            route="permission_blocked",
+                        ).model_dump(),
+                    )
+                    yield ServerSentEvent(
+                        event="token",
+                        data=SSETokenEvent(delta=blocked_msg).model_dump(),
+                    )
+                    yield ServerSentEvent(
+                        event="done",
+                        data=SSEDoneEvent(
+                            task_run_id=task_run_id,
+                            session_id=session_id,
+                            total_steps=0,
+                            status="completed",
+                        ).model_dump(),
+                    )
+                    return
+                if decision.action == "ask":
+                    allow_fast = False
+
+        fast = await asyncio.to_thread(try_fast_action, body.prompt) if allow_fast else None
         if fast is not None:
             model_name = body.model_override or settings.model
             await db.add_message(

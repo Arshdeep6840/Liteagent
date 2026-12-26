@@ -122,6 +122,7 @@
       <!-- Bottom Composer -->
       <div class="composer-dock">
         <div class="composer-inner">
+          <div id="voice-state-pill" class="voice-state-pill hidden" aria-live="polite"></div>
           <form id="composer-form" class="composer-card" novalidate>
             <div id="attach-strip" class="attach-strip hidden"></div>
             <textarea
@@ -146,6 +147,7 @@
               </div>
               <div class="composer-bar-right">
                 <span class="composer-hint">Enter to send · Shift+Enter newline</span>
+                <button type="button" id="voice-mic-btn" class="voice-mic-btn hidden" title="Voice command (Hey Lite)" aria-label="Voice command" data-icon="mic"></button>
                 <button type="button" id="stop-btn" class="stop-btn hidden" aria-label="Stop generation">
                   <span data-icon="square" data-icon-cls="icon-sm"></span>
                   <span>Stop</span>
@@ -194,6 +196,10 @@
         <button type="button" class="modal-tab" data-stab="permissions" role="tab" aria-selected="false">
           <span data-icon="shield" data-icon-cls="icon-sm"></span>
           <span>Permissions &amp; Approvals</span>
+        </button>
+        <button type="button" class="modal-tab" data-stab="voice" role="tab" aria-selected="false">
+          <span data-icon="mic" data-icon-cls="icon-sm"></span>
+          <span>Voice Assistant</span>
         </button>
       </div>
       <div id="settings-tab-general" class="modal-body">
@@ -260,6 +266,10 @@
 
       <div id="settings-tab-permissions" class="modal-body hidden">
         <div id="perm-panel-root"></div>
+      </div>
+
+      <div id="settings-tab-voice" class="modal-body hidden">
+        <div id="voice-panel-root"></div>
       </div>
 
       <div class="modal-foot">

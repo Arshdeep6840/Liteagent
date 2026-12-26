@@ -475,6 +475,31 @@ async def _migrate_v6_developer_profile(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_v7_voice_settings(conn: aiosqlite.Connection) -> None:
+    """Add per-user persisted Voice Assistant & Wake Word settings table."""
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_voice_settings (
+            owner_id TEXT PRIMARY KEY,
+            enabled INTEGER NOT NULL DEFAULT 0,
+            wake_word_enabled INTEGER NOT NULL DEFAULT 0,
+            wake_phrase TEXT NOT NULL DEFAULT 'Hey Lite',
+            mode TEXT NOT NULL DEFAULT 'push_to_talk'
+                CHECK (mode IN ('push_to_talk', 'continuous')),
+            tts_enabled INTEGER NOT NULL DEFAULT 1,
+            microphone_id TEXT NOT NULL DEFAULT '',
+            language TEXT NOT NULL DEFAULT 'en-US',
+            voice_name TEXT NOT NULL DEFAULT '',
+            speech_speed REAL NOT NULL DEFAULT 1.0,
+            silence_timeout_ms INTEGER NOT NULL DEFAULT 1500,
+            save_recordings INTEGER NOT NULL DEFAULT 0,
+            wake_word_threshold REAL NOT NULL DEFAULT 0.5,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+
+
 MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
 MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (1, _migrate_v1_baseline),
@@ -483,6 +508,7 @@ MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (4, _migrate_v4_user_tokens),
     (5, _migrate_v5_permissions),
     (6, _migrate_v6_developer_profile),
+    (7, _migrate_v7_voice_settings),
 ]
 
 
@@ -2997,3 +3023,104 @@ class Database:
         saved = await self.get_developer_profile_row(profile_id)
         assert saved is not None
         return saved
+
+    # --- Per-User Voice Assistant & Wake Word Settings (v7) ---
+
+    async def get_voice_settings(self, owner_id: str) -> dict[str, Any]:
+        """Return persisted voice settings for one user, falling back to safe defaults."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM user_voice_settings WHERE owner_id = ?;",
+                    (owner_id,),
+                )
+            ).fetchone()
+        if row is None:
+            return {
+                "owner_id": owner_id,
+                "enabled": False,
+                "wake_word_enabled": False,
+                "wake_phrase": "Hey Lite",
+                "mode": "push_to_talk",
+                "tts_enabled": True,
+                "microphone_id": "",
+                "language": "en-US",
+                "voice_name": "",
+                "speech_speed": 1.0,
+                "silence_timeout_ms": 1500,
+                "save_recordings": False,
+                "wake_word_threshold": 0.5,
+                "updated_at": "",
+            }
+        d = dict(row)
+        return {
+            "owner_id": str(d["owner_id"]),
+            "enabled": bool(d["enabled"]),
+            "wake_word_enabled": bool(d["wake_word_enabled"]),
+            "wake_phrase": str(d["wake_phrase"] or "Hey Lite"),
+            "mode": str(d["mode"] or "push_to_talk"),
+            "tts_enabled": bool(d["tts_enabled"]),
+            "microphone_id": str(d["microphone_id"] or ""),
+            "language": str(d["language"] or "en-US"),
+            "voice_name": str(d["voice_name"] or ""),
+            "speech_speed": float(d["speech_speed"]),
+            "silence_timeout_ms": int(d["silence_timeout_ms"]),
+            "save_recordings": bool(d["save_recordings"]),
+            "wake_word_threshold": float(d["wake_word_threshold"]),
+            "updated_at": str(d["updated_at"] or ""),
+        }
+
+    async def upsert_voice_settings(
+        self,
+        owner_id: str,
+        data: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Persist validated voice assistant settings isolated to owner_id."""
+        now = utc_now_iso()
+        mode = str(data.get("mode", "push_to_talk"))
+        if mode not in {"push_to_talk", "continuous"}:
+            mode = "push_to_talk"
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO user_voice_settings (
+                    owner_id, enabled, wake_word_enabled, wake_phrase, mode,
+                    tts_enabled, microphone_id, language, voice_name,
+                    speech_speed, silence_timeout_ms, save_recordings,
+                    wake_word_threshold, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET
+                    enabled = excluded.enabled,
+                    wake_word_enabled = excluded.wake_word_enabled,
+                    wake_phrase = excluded.wake_phrase,
+                    mode = excluded.mode,
+                    tts_enabled = excluded.tts_enabled,
+                    microphone_id = excluded.microphone_id,
+                    language = excluded.language,
+                    voice_name = excluded.voice_name,
+                    speech_speed = excluded.speech_speed,
+                    silence_timeout_ms = excluded.silence_timeout_ms,
+                    save_recordings = excluded.save_recordings,
+                    wake_word_threshold = excluded.wake_word_threshold,
+                    updated_at = excluded.updated_at;
+                """,
+                (
+                    owner_id,
+                    1 if data.get("enabled") else 0,
+                    1 if data.get("wake_word_enabled") else 0,
+                    str(data.get("wake_phrase") or "Hey Lite")[:64],
+                    mode,
+                    1 if data.get("tts_enabled", True) else 0,
+                    str(data.get("microphone_id") or "")[:200],
+                    str(data.get("language") or "en-US")[:32],
+                    str(data.get("voice_name") or "")[:120],
+                    max(0.5, min(float(data.get("speech_speed", 1.0)), 2.0)),
+                    max(500, min(int(data.get("silence_timeout_ms", 1500)), 5000)),
+                    1 if data.get("save_recordings") else 0,
+                    max(0.1, min(float(data.get("wake_word_threshold", 0.5)), 0.95)),
+                    now,
+                ),
+            )
+            await conn.commit()
+        return await self.get_voice_settings(owner_id)
