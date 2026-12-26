@@ -39,6 +39,14 @@ _TYPO_MAP: dict[str, str] = {
     "newz": "news",
     "moive": "movie",
     "movi": "movie",
+    "movice": "movie",
+    "movei": "movie",
+    "tcket": "ticket",
+    "tikt": "ticket",
+    "prce": "price",
+    "priec": "price",
+    "pice": "price",
+    "wht": "what",
     # Tech & web apps
     "youtub": "youtube",
     "youtbe": "youtube",
@@ -125,6 +133,8 @@ _FUZZY_ANCHORS: tuple[str, ...] = (
     "tomorrow",
     "weather",
     "ticket",
+    "movie",
+    "price",
     "youtube",
     "python",
     "uploaded",
@@ -295,6 +305,15 @@ _MSG_UNQUOTED_RE = re.compile(
     re.IGNORECASE,
 )
 
+_MSG_UNQUOTED_MSG_FIRST_RE = re.compile(
+    r"""^\s*(?:please\s+|can\s+you\s+|could\s+you\s+)?"""
+    r"""(?:send|sent|reply)\s+(?:a\s+)?(?P<msg>.+?)\s+(?:message|msg|messege|mesage)\s+to\s+"""
+    r"""(?:(?:my\s+)?(?:contact|contect|friend)\s+)?"""
+    + _RECIPIENT_PATTERN
+    + r"""\s+on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp)[.!? ]*$""",
+    re.IGNORECASE,
+)
+
 _MSG_ONLY_RECIPIENT_RE = re.compile(
     r"""^\s*(?:please\s+|can\s+you\s+|could\s+you\s+)?"""
     r"""(?:reply\s+to|send\s+(?:a\s+)?(?:whatsapp\s+)?(?:message|msg)\s+to|"""
@@ -347,7 +366,12 @@ def _parse_messaging_intent(raw_prompt: str) -> IntentDecision | None:
     is_reply = bool(re.match(r"^\s*(?:please\s+)?(?:reply|rply|rely)\b", raw, re.I))
     platform = "whatsapp" if has_wa else None
 
-    for pattern in (_MSG_QUOTED_RE, _MSG_QUOTED_MSG_FIRST_RE, _MSG_UNQUOTED_RE):
+    for pattern in (
+        _MSG_QUOTED_RE,
+        _MSG_QUOTED_MSG_FIRST_RE,
+        _MSG_UNQUOTED_MSG_FIRST_RE,
+        _MSG_UNQUOTED_RE,
+    ):
         m = pattern.match(raw)
         if m:
             raw_recipient = m.group("recipient").strip(" ,:-")

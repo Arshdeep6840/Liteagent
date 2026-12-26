@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import re
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
@@ -51,18 +52,54 @@ def estimate_tokens(text: str) -> int:
     return max(1, math.ceil(len(text) / 4)) if text else 0
 
 
+_FOLLOWUP_RE = re.compile(
+    r"\b(?:it|its|that|this|those|these|them|above|previous|earlier|again|same|"
+    r"follow[- ]?up|more details|explain more|what about|and also|also)\b",
+    re.IGNORECASE,
+)
+
+
+def is_standalone_query(prompt: str) -> bool:
+    """True when the prompt doesn't reference prior conversation turns."""
+    text = (prompt or "").strip()
+    if not text:
+        return True
+    return not bool(_FOLLOWUP_RE.search(text))
+
+
 def prune_history_to_budget(
     messages: Sequence[dict[str, Any]],
     context_window: int,
     prune_ratio: float = 0.8,
     reserve_tokens: int = 1024,
 ) -> list[ModelMessage]:
-    """Prune older turns so prompt stays within 80% of the model context window."""
+    """Prune older turns within 80% budget and drop orphaned trailing user prompts.
+
+    Prevents unanswered/stopped earlier user messages from merging with the current
+    turn when sent to small local models.
+    """
+    # Drop trailing user messages that have no assistant reply after them so two
+    # separate user requests are never concatenated into one prompt.
+    cleaned = list(messages)
+    while cleaned and str(cleaned[-1].get("role", "")) == "user":
+        cleaned.pop()
+
+    # Keep only properly paired turns (skip consecutive unanswered user rows).
+    paired: list[dict[str, Any]] = []
+    for row in cleaned:
+        role = str(row.get("role", "user"))
+        if role not in {"user", "assistant"}:
+            continue
+        if role == "user" and paired and str(paired[-1].get("role")) == "user":
+            paired[-1] = row
+        else:
+            paired.append(row)
+
     budget = max(256, int(context_window * prune_ratio) - reserve_tokens)
     used = 0
     kept_reversed: list[ModelMessage] = []
 
-    for msg in reversed(messages):
+    for msg in reversed(paired):
         content = str(msg.get("content", ""))
         cost = estimate_tokens(content) + 4
         if kept_reversed and used + cost > budget:
@@ -75,9 +112,7 @@ def prune_history_to_budget(
         used += cost
 
     kept = list(reversed(kept_reversed))
-    total_turns = sum(
-        1 for m in messages if str(m.get("role", "user")) in {"user", "assistant"}
-    )
+    total_turns = len(paired)
     if len(kept) < total_turns:
         kept.insert(
             0,
@@ -670,10 +705,21 @@ class AgentRuntime:
                 )
 
         sys_text = (system_prompt or AUTONOMOUS_SYSTEM_INSTRUCTIONS) + mem_block + routing_block
-        prior_history = prune_history_to_budget(
-            history_rows[:-1] if history_rows else [],
-            context_window=self.settings.context_window,
-            prune_ratio=self.settings.context_prune_ratio,
+        # For standalone web/RAG/device queries, do NOT inject unrelated prior turns
+        # (prevents small local models from re-answering earlier messages and speeds TTFT).
+        skip_unrelated_history = (
+            intent_decision is not None
+            and intent_decision.intent in {"web_search", "rag_search", "device_action"}
+            and is_standalone_query(prompt)
+        )
+        prior_history = (
+            []
+            if skip_unrelated_history
+            else prune_history_to_budget(
+                history_rows[:-1] if history_rows else [],
+                context_window=self.settings.context_window,
+                prune_ratio=self.settings.context_prune_ratio,
+            )
         )
 
         # Feed typo-normalized prompt when meaningful typos were corrected, while keeping DB raw.

@@ -66,6 +66,11 @@ def test_exact_user_prompt_roman_punjabi_preserved() -> None:
     ("prompt", "recipient", "expected_msg"),
     [
         (
+            "send hello message to om pg on whatsapp",
+            "om pg",
+            "hello",
+        ),
+        (
             "Send a message to Raman on WhatsApp saying kal milte hain",
             "Raman",
             "kal milte hain",

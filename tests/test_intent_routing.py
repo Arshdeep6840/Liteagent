@@ -64,6 +64,7 @@ def test_typo_normalization() -> None:
         "Search movie ticket prices",
         "Find best Python courses",
         "movie ticked price",
+        "what is doomsday movice ticket prce",
         "weather tommorow",
         "search pyhton tutorials",
         "find lates ai modles",
@@ -183,3 +184,20 @@ async def test_runtime_reports_unavailable_web_search_without_rag_fallback(
     assert "did not perform a web search" in text
     assert "no matching local knowledge" not in text
     assert events[0][1]["route"] == "web_search"
+
+
+def test_prune_history_drops_orphaned_trailing_user_prompts() -> None:
+    from liteagent.agent.runtime import is_standalone_query, prune_history_to_budget
+
+    history = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "hello!"},
+        {"role": "user", "content": "send hello message to om pg on whatsapp"},
+    ]
+    pruned = prune_history_to_budget(history, context_window=8192)
+    # Trailing unanswered user prompt must be dropped so it never merges with the next turn.
+    assert len(pruned) == 2
+    assert pruned[-1].parts[0].content == "hello!"
+
+    assert is_standalone_query("what is doomsday movice ticket prce") is True
+    assert is_standalone_query("tell me more about that") is False

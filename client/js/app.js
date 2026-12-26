@@ -942,24 +942,59 @@ async function submitPrompt(promptText, images = []) {
 
   const startedAt = performance.now();
   let accText = "";
+  let displayedLen = 0;
   let currentStepHandle = null;
-  let rafPending = false;
+  let rafId = null;
+  let drainResolve = null;
+  let streamEnded = false;
+  let aborted = false;
   let failed = false;
   let gotAnyEvent = false;
   let doneStatus = "completed";
 
-  const flushRender = () => {
-    rafPending = false;
-    const stick = isNearBottom();
-    shell.setText(accText, { streaming: state.streaming });
-    if (stick) scrollToBottom(true);
-  };
-  const scheduleRender = () => {
-    if (!rafPending) {
-      rafPending = true;
-      requestAnimationFrame(flushRender);
+  // Smooth adaptive char-by-char reveal (~1-2 chars/frame for short bursts, faster catch-up on long replies).
+  const stepTypewriter = () => {
+    rafId = null;
+    if (aborted) {
+      if (drainResolve) { const r = drainResolve; drainResolve = null; r(); }
+      return;
+    }
+    const remaining = accText.length - displayedLen;
+    if (remaining > 0) {
+      const step = streamEnded
+        ? Math.max(2, Math.min(28, Math.ceil(remaining / 10)))
+        : Math.max(1, Math.min(12, Math.ceil(remaining / 18)));
+      let nextLen = Math.min(accText.length, displayedLen + step);
+      // Avoid splitting UTF-16 surrogate pairs (e.g. emojis) mid-character.
+      const code = accText.charCodeAt(nextLen - 1);
+      if (code >= 0xd800 && code <= 0xdbff && nextLen < accText.length) nextLen += 1;
+      displayedLen = nextLen;
+      const stick = isNearBottom();
+      shell.setText(accText.slice(0, displayedLen), { streaming: state.streaming || !streamEnded || displayedLen < accText.length });
+      if (stick) scrollToBottom(true);
+    }
+    if (displayedLen < accText.length && !aborted) {
+      rafId = requestAnimationFrame(stepTypewriter);
+    } else if (streamEnded && drainResolve) {
+      const r = drainResolve;
+      drainResolve = null;
+      r();
     }
   };
+  const scheduleRender = () => {
+    if (rafId === null && !aborted) {
+      rafId = requestAnimationFrame(stepTypewriter);
+    }
+  };
+  const waitForDrain = () =>
+    new Promise((resolve) => {
+      if (aborted || displayedLen >= accText.length) {
+        resolve();
+        return;
+      }
+      drainResolve = resolve;
+      scheduleRender();
+    });
 
   state.abortCtrl = new AbortController();
   setStreamingUI(true);
@@ -1025,7 +1060,11 @@ async function submitPrompt(promptText, images = []) {
       },
     });
 
-    if (accText) shell.setText(accText, { streaming: false });
+    streamEnded = true;
+    if (accText && !failed) {
+      await waitForDrain();
+      shell.setText(accText, { streaming: false });
+    }
     if (!failed) {
       if (!gotAnyEvent) {
         activity.setState("failed", "Stream interrupted");
@@ -1039,10 +1078,13 @@ async function submitPrompt(promptText, images = []) {
     activity.setDuration(performance.now() - startedAt);
     refreshSessions();
   } catch (err) {
+    aborted = true;
+    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
     if (err.name === "AbortError") {
       activity.setState("failed", "Stopped", "square");
       activity.setDuration(performance.now() - startedAt);
-      if (accText) shell.setText(accText, { streaming: false });
+      const shown = accText.slice(0, displayedLen);
+      if (shown) shell.setText(shown, { streaming: false });
       else shell.prose.innerHTML = `<span style="color:var(--text-faint);font-size:0.86rem;">Generation stopped.</span>`;
     } else {
       activity.setState("failed", "Task failed");
@@ -1051,6 +1093,7 @@ async function submitPrompt(promptText, images = []) {
       if (err.status === 401) toast("Invalid or expired token — check Settings", "err");
     }
   } finally {
+    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
     shell.avatar.classList.remove("running");
     state.abortCtrl = null;
     state.taskRunId = null;
