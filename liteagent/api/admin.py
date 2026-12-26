@@ -7,14 +7,17 @@ import io
 import os
 import secrets
 import time
+from collections.abc import AsyncIterable
 from typing import Any, Literal
 
 import httpx
 import psutil
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 
 from liteagent import __version__
+from liteagent.admin_events import get_admin_event_bus, publish_admin_event
 from liteagent.api.health import _LLM_PROBE_CACHE, _probe_llm
 from liteagent.api.metrics import _METRICS_CACHE
 from liteagent.config import Settings, get_settings
@@ -218,6 +221,16 @@ class ModelConfigUpdate(BaseModel):
 # --- Overview ---
 
 
+@router.get("/events", response_class=EventSourceResponse)
+async def admin_events_stream(request: Request) -> AsyncIterable[ServerSentEvent]:
+    """Stream live typed admin updates over SSE with periodic keepalive comments."""
+    bus = get_admin_event_bus()
+    async for ev in bus.subscribe(keepalive_seconds=15.0):
+        if await request.is_disconnected():
+            break
+        yield ev
+
+
 @router.get("/overview")
 async def admin_overview(
     request: Request,
@@ -296,6 +309,7 @@ async def admin_create_user(body: AdminUserCreate, request: Request) -> dict[str
         request_id=_req_id(request),
         details={"username": user["username"], "role": user["role"]},
     )
+    publish_admin_event("user_changed", {"action": "create", "user_id": user["id"]})
     return user
 
 
@@ -323,6 +337,7 @@ async def admin_update_user(
         request_id=_req_id(request),
         details=body.model_dump(exclude_none=True),
     )
+    publish_admin_event("user_changed", {"action": "update", "user_id": user_id})
     return updated
 
 
@@ -344,6 +359,7 @@ async def admin_delete_user(user_id: str, request: Request) -> dict[str, Any]:
         resource_id=user_id,
         request_id=_req_id(request),
     )
+    publish_admin_event("user_changed", {"action": "delete", "user_id": user_id})
     return {"id": user_id, "deleted": True}
 
 
@@ -382,6 +398,7 @@ async def admin_create_provider(body: ProviderCreate, request: Request) -> dict[
         request_id=_req_id(request),
         details={"name": provider["name"], "provider_type": provider["provider_type"]},
     )
+    publish_admin_event("provider_changed", {"action": "create", "provider_id": provider["id"]})
     return provider
 
 
@@ -415,6 +432,7 @@ async def admin_update_provider(
             if k != "api_key"
         },
     )
+    publish_admin_event("provider_changed", {"action": "update", "provider_id": provider_id})
     return updated
 
 
@@ -431,6 +449,7 @@ async def admin_delete_provider(provider_id: str, request: Request) -> dict[str,
         resource_id=provider_id,
         request_id=_req_id(request),
     )
+    publish_admin_event("provider_changed", {"action": "delete", "provider_id": provider_id})
     return {"id": provider_id, "deleted": True}
 
 
@@ -510,6 +529,7 @@ async def admin_create_model(body: ModelConfigCreate, request: Request) -> dict[
         request_id=_req_id(request),
         details={"name": model["name"], "task_role": model["task_role"]},
     )
+    publish_admin_event("model_changed", {"action": "create", "model_id": model["id"]})
     return model
 
 
@@ -537,6 +557,7 @@ async def admin_update_model(
         request_id=_req_id(request),
         details=body.model_dump(exclude_none=True),
     )
+    publish_admin_event("model_changed", {"action": "update", "model_id": model_id})
     return updated
 
 
@@ -553,6 +574,7 @@ async def admin_delete_model(model_id: str, request: Request) -> dict[str, Any]:
         resource_id=model_id,
         request_id=_req_id(request),
     )
+    publish_admin_event("model_changed", {"action": "delete", "model_id": model_id})
     return {"id": model_id, "deleted": True}
 
 
@@ -672,15 +694,27 @@ async def admin_analytics_export(
 async def admin_performance(
     request: Request,
     days: int = Query(default=7, ge=1, le=365),
+    model: str | None = Query(default=None),
+    provider: str | None = Query(default=None),
+    request_type: str | None = Query(default=None),
 ) -> dict[str, Any]:
+    from liteagent.telemetry import get_telemetry_store
+
     analytics = await request.app.state.db.get_admin_analytics(days=days)
     mem_store = getattr(request.app.state, "memory_store", None)
+    live = get_telemetry_store().aggregate(
+        days=days,
+        model=model or None,
+        provider=provider or None,
+        request_type=request_type or None,
+    )
     return {
         "window_days": days,
         "latency": analytics["latency"],
         "avg_tool_ms": analytics["avg_tool_ms"],
         "error_rate": analytics["error_rate"],
         "model_distribution": analytics["model_distribution"],
+        "live_telemetry": live,
         "cache_stats": {
             "health_llm": _LLM_PROBE_CACHE.stats(),
             "metrics_summary": _METRICS_CACHE.stats(),

@@ -37,6 +37,7 @@ class MemoryStore:
         self.dedup_threshold = dedup_threshold
         self.max_inject = max_inject
         self._embed_cache: TTLCache[list[float]] = TTLCache(ttl_seconds=30.0, max_items=64)
+        self._has_memories_cache: TTLCache[bool] = TTLCache(ttl_seconds=15.0, max_items=2)
 
     async def add_memory(
         self,
@@ -83,6 +84,7 @@ class MemoryStore:
             source_session_id=source_session_id,
             confidence=item.confidence,
         )
+        self._has_memories_cache.clear()
         return {
             **_normalize_row(inserted),
             "deduplicated": False,
@@ -153,10 +155,14 @@ class MemoryStore:
 
     async def delete_memory(self, memory_id: int) -> bool:
         """Delete a memory and cascade-remove its sqlite-vec embedding."""
+        self._has_memories_cache.clear()
         return await self.db.delete_memory(memory_id)
 
     async def recall_memories(self, query: str, limit: int = 5) -> list[dict[str, Any]]:
         """Return pinned memories first plus top semantic matches, capped at limit (<=5)."""
+        found_flag, has_any = self._has_memories_cache.get("any")
+        if found_flag and has_any is False:
+            return []
         cap = min(limit, self.max_inject)
         pinned_rows = await self.db.list_memories(pinned=True, active_only=True, limit=cap)
         recalled: list[dict[str, Any]] = [_normalize_row(r) for r in pinned_rows[:cap]]
@@ -165,6 +171,10 @@ class MemoryStore:
         if len(recalled) < cap:
             # Skip remote Ollama /api/embed call completely if there are no active memories.
             active_pool = await self.db.list_memories(active_only=True, limit=cap + 1)
+            if not active_pool and not recalled:
+                self._has_memories_cache.set("any", False)
+                return []
+            self._has_memories_cache.set("any", True)
             if len(active_pool) > len(recalled):
                 key = query.strip().lower()
                 found, cached_vec = self._embed_cache.get(key)

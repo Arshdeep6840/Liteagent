@@ -1826,6 +1826,7 @@ button.composer-chip:hover { color: var(--text); border-color: var(--border-stro
   transition: background var(--dur-fast), color var(--dur-fast);
 }
 .perm-mode-seg button:hover { color: var(--text); }
+.perm-mode-seg.saving { opacity: 0.62; pointer-events: none; }
 .perm-mode-seg button.active.allow { background: var(--ok-soft); color: var(--ok); }
 .perm-mode-seg button.active.ask { background: var(--warn-soft); color: var(--warn-text); }
 .perm-mode-seg button.active.reject { background: var(--danger-soft); color: var(--danger-text); }

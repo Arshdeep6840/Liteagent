@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel
 from pydantic_ai import (
@@ -45,6 +46,41 @@ from liteagent.control.planner import AUTONOMOUS_SYSTEM_INSTRUCTIONS
 from liteagent.db import Database
 from liteagent.perf import is_trivial_greeting
 from liteagent.schemas import SSEDoneEvent, SSEErrorEvent, SSEStatusEvent, SSETokenEvent
+from liteagent.telemetry import RequestTrace, get_telemetry_store, infer_provider
+
+_FAST_SYSTEM_PROMPT = (
+    "You are LiteAgent, a fast, accurate, helpful local AI assistant. "
+    "Answer only the user's latest message concisely and clearly."
+)
+
+_AGENT_TOOL_KEYWORDS_RE = re.compile(
+    r"\b(?:create\s+(?:a\s+)?(?:file|folder|dir|directory|project|script)|"
+    r"edit\s+(?:the\s+)?file|write\s+(?:to\s+)?(?:a\s+)?file|delete\s+|remove\s+(?:the\s+)?file|"
+    r"rename\s+|move\s+(?:the\s+)?file|copy\s+(?:the\s+)?file|read\s+(?:the\s+)?file|"
+    r"run\s+(?:a\s+)?(?:command|shell|script|cmd|powershell|bash|terminal|python)|"
+    r"execute\s+|terminal|powershell|cmd\.exe|bash\b|screenshot|capture\s+screen|"
+    r"click\b|double[- ]?click|mouse\b|keyboard\b|hotkey|type\s+text|browser\b|"
+    r"navigate\s+to|kill\s+process|close\s+window|minimize\s+window|focus\s+window|"
+    r"list\s+files|list\s+processes|list\s+windows|duplicate\s+files|install\s+|"
+    r"uninstall\s+|adb\b|android\b|whatsapp\b|send\s+(?:a\s+)?message|reply\s+to|"
+    r"fetch\s+(?:the\s+)?url|scrape\b|workspace\b)\b",
+    re.IGNORECASE,
+)
+
+
+def should_use_fast_mode(
+    prompt: str,
+    intent_kind: str,
+    has_images: bool,
+) -> bool:
+    """True when a request needs NO MCP tools and can run on zero-schema FAST MODE."""
+    if has_images:
+        return False
+    if is_trivial_greeting(prompt):
+        return True
+    if intent_kind != "general":
+        return False
+    return not bool(_AGENT_TOOL_KEYWORDS_RE.search(prompt))
 
 
 def estimate_tokens(text: str) -> int:
@@ -152,6 +188,7 @@ class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
     ) -> None:
         self._mcp_client = mcp_client
         self._allowed_tools = allowed_tools
+        self._tool_def_cache: dict[str, ToolDefinition] = {}
 
     @property
     def id(self) -> str | None:
@@ -167,11 +204,14 @@ class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
                 continue
             if self._allowed_tools is not None and spec.name not in self._allowed_tools:
                 continue
-            td = ToolDefinition(
-                name=spec.name,
-                description=f"[Tier {spec.risk_tier}] {spec.description}",
-                parameters_json_schema=spec.input_schema,
-            )
+            td = self._tool_def_cache.get(spec.name)
+            if td is None:
+                td = ToolDefinition(
+                    name=spec.name,
+                    description=f"[Tier {spec.risk_tier}] {spec.description}",
+                    parameters_json_schema=spec.input_schema,
+                )
+                self._tool_def_cache[spec.name] = td
             tools[spec.name] = ToolsetTool(
                 toolset=self,
                 tool_def=td,
@@ -240,6 +280,204 @@ class AgentRuntime:
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
         self._model_cache: dict[str, Any] = {}
         self._provider: OpenAIProvider | None = None
+        self._fast_http: httpx.AsyncClient | None = None
+
+    def _get_fast_http(self) -> httpx.AsyncClient:
+        if self._fast_http is None or self._fast_http.is_closed:
+            self._fast_http = httpx.AsyncClient(
+                base_url=self.settings.llm_base_url.rstrip("/"),
+                headers={"Authorization": "Bearer local-unused"},
+                timeout=httpx.Timeout(self.settings.task_timeout_seconds, connect=5.0),
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=12),
+            )
+        return self._fast_http
+
+    async def close(self) -> None:
+        """Close pooled HTTP client connections cleanly."""
+        if self._fast_http is not None and not self._fast_http.is_closed:
+            await self._fast_http.aclose()
+
+    async def _stream_fast_mode(
+        self,
+        *,
+        task_run_id: str,
+        session_id: str,
+        prompt: str,
+        prior_history: Sequence[dict[str, Any]],
+        model_name: str,
+        system_prompt: str | None,
+        temperature: float,
+        cancel_token: CancellationToken,
+        is_disconnected: Callable[[], Any],
+        trace: RequestTrace,
+        t_start: float,
+        memory_context: Sequence[str] | None = None,
+    ) -> AsyncIterator[ServerSentEvent]:
+        """Direct keep-alive streaming path with ZERO MCP tool schemas (sub-second TTFT)."""
+        trace.exec_mode = "fast"
+        trace.llm_calls = 1
+        t_prompt = time.perf_counter()
+        sys_content = (system_prompt or _FAST_SYSTEM_PROMPT).strip()
+        if memory_context:
+            sys_content += "\nContext:\n" + "\n".join(f"- {m}" for m in memory_context[:3])
+        messages: list[dict[str, str]] = [{"role": "system", "content": sys_content}]
+        # Keep only compact recent paired context (<= 6 messages) for crisp latency.
+        if not is_standalone_query(prompt):
+            cleaned = [r for r in prior_history if str(r.get("role")) in {"user", "assistant"}]
+            while cleaned and str(cleaned[-1].get("role")) == "user":
+                cleaned.pop()
+            for r in cleaned[-6:]:
+                messages.append({"role": str(r["role"]), "content": str(r.get("content", ""))})
+        messages.append({"role": "user", "content": prompt})
+        trace.prompt_ms = round((time.perf_counter() - t_prompt) * 1000.0, 2)
+
+        body: dict[str, Any] = {
+            "model": model_name,
+            "messages": messages,
+            "stream": True,
+            "temperature": temperature,
+        }
+        if self.settings.disable_thinking and "qwen3" in model_name.lower():
+            body["reasoning_effort"] = "none"
+
+        yield ServerSentEvent(
+            event="status",
+            data=SSEStatusEvent(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                stage="planning",
+                step=0,
+                model=model_name,
+                route="fast",
+            ).model_dump(),
+        )
+
+        client = self._get_fast_http()
+        chunks: list[str] = []
+        t_llm_start = time.perf_counter()
+        first_tok_at: float | None = None
+        run_error: tuple[str, str] | None = None
+        cancelled = False
+
+        try:
+            async with client.stream("POST", "/chat/completions", json=body) as resp:
+                resp.raise_for_status()
+                async for raw in resp.aiter_lines():
+                    if cancel_token.cancelled or await is_disconnected():
+                        cancel_token.cancel()
+                        cancelled = True
+                        break
+                    if not raw or not raw.startswith("data:"):
+                        continue
+                    data_str = raw[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        payload = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    choices = payload.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = (choices[0].get("delta") or {}).get("content") or ""
+                    if delta:
+                        now = time.perf_counter()
+                        if first_tok_at is None:
+                            first_tok_at = now
+                            trace.ttft_ms = round((now - t_start) * 1000.0, 2)
+                        chunks.append(delta)
+                        ev = ServerSentEvent(
+                            event="token",
+                            data=SSETokenEvent(delta=delta).model_dump(),
+                        )
+                        self.event_bus.publish(session_id, ev)
+                        yield ev
+        except httpx.TimeoutException as exc:
+            run_error = ("task_timeout", f"Model request timed out: {exc}")
+        except asyncio.CancelledError:
+            cancelled = True
+        except Exception as exc:
+            if cancel_token.cancelled:
+                cancelled = True
+            else:
+                run_error = ("agent_error", str(exc))
+        finally:
+            t_llm_end = time.perf_counter()
+            trace.llm_ms = round((t_llm_end - t_llm_start) * 1000.0, 2)
+            if first_tok_at is not None:
+                trace.generation_ms = round((t_llm_end - first_tok_at) * 1000.0, 2)
+            self._active_tokens.pop(task_run_id, None)
+
+        full_text = "".join(chunks)
+        trace.output_tokens = estimate_tokens(full_text)
+        if full_text:
+            await self.db.add_message(
+                session_id=session_id,
+                role="assistant",
+                content=full_text,
+                token_count=trace.output_tokens,
+            )
+
+        if run_error is not None:
+            st = "timeout" if run_error[0] == "task_timeout" else "error"
+            get_telemetry_store().record(trace.finalize(t_start=t_start, status=st))
+            await self.db.update_task_run(
+                task_run_id,
+                status="failed",
+                step_count=0,
+                state_json=json.dumps({"code": run_error[0], "error": run_error[1]}),
+                completed=True,
+            )
+            yield ServerSentEvent(
+                event="error",
+                data=SSEErrorEvent(
+                    code=run_error[0], message=run_error[1], recoverable=True
+                ).model_dump(),
+            )
+            yield ServerSentEvent(
+                event="done",
+                data=SSEDoneEvent(
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    total_steps=0,
+                    status="failed",
+                ).model_dump(),
+            )
+            return
+
+        final_status = "cancelled" if cancelled else "completed"
+        finalized = trace.finalize(
+            t_start=t_start,
+            status="cancelled" if cancelled else "ok",
+        )
+        get_telemetry_store().record(finalized)
+        await self.db.update_task_run(
+            task_run_id,
+            status=final_status,
+            step_count=0,
+            completed=True,
+        )
+        await self.db.record_run_metric(
+            task_run_id=task_run_id,
+            model=model_name,
+            route_stage="fast",
+            ttft_ms=trace.ttft_ms,
+            total_ms=trace.total_ms,
+            step_count=0,
+            first_attempt_valid=True,
+        )
+        if not cancelled:
+            done_ev = ServerSentEvent(
+                event="done",
+                data=SSEDoneEvent(
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    total_steps=0,
+                    status=final_status,
+                ).model_dump(),
+            )
+            self.event_bus.publish(session_id, done_ev)
+            yield done_ev
 
     def cancel_task(self, task_run_id: str) -> bool:
         """Cancel an active task run immediately."""
@@ -586,8 +824,12 @@ class AgentRuntime:
         owner_id: str = "local-owner",
     ) -> AsyncIterator[ServerSentEvent]:
         """Run the Pydantic AI agent in a background task and yield SSE events."""
-        t_start = time.monotonic()
+        t_start = time.perf_counter()
         first_token_ms: float | None = None
+        trace = RequestTrace(
+            model=model_name,
+            provider=infer_provider(self.settings.llm_base_url),
+        )
         task_run_id = await self.db.create_task_run(
             session_id=session_id,
             status="running",
@@ -604,10 +846,39 @@ class AgentRuntime:
             mem_block = f"\nUser long-term context:\n{mem_lines}\n"
 
         # Classify natural-language intent (with typo normalization) and scope exposed tools.
+        t_intent = time.perf_counter()
         intent_decision = classify_intent(prompt) if not image_attachments else None
+        trace.intent_ms = round((time.perf_counter() - t_intent) * 1000.0, 2)
+        trace.intent = intent_decision.intent if intent_decision is not None else "vision"
+
+        # FAST MODE: zero tool schemas, pooled keep-alive streaming (sub-second TTFT!).
+        if (
+            self.model_factory is None
+            and should_use_fast_mode(prompt, trace.intent, bool(image_attachments))
+        ):
+            async for ev in self._stream_fast_mode(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                prompt=prompt,
+                prior_history=history_rows[:-1] if history_rows else [],
+                model_name=model_name,
+                system_prompt=system_prompt,
+                temperature=temperature,
+                cancel_token=cancel_token,
+                is_disconnected=is_disconnected,
+                trace=trace,
+                t_start=t_start,
+                memory_context=memory_context,
+            ):
+                yield ev
+            return
+
+        t_mcp = time.perf_counter()
         all_tools = self.mcp_client.list_tools()
+        trace.mcp_prep_ms = round((time.perf_counter() - t_mcp) * 1000.0, 2)
         web_search_ready = any(
-            t.name == "search_web" and t.available and t.enabled for t in all_tools
+            t.name in {"search_web", "search_news"} and t.available and t.enabled
+            for t in all_tools
         )
         rag_ready = any(
             t.name == "search_knowledge_base" and t.available and t.enabled for t in all_tools
@@ -808,7 +1079,8 @@ class AgentRuntime:
                         delta = ev.delta.content_delta
                     if delta:
                         if first_token_ms is None:
-                            first_token_ms = round((time.monotonic() - t_start) * 1000.0, 2)
+                            first_token_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+                            trace.ttft_ms = first_token_ms
                         chunks.append(delta)
                         await event_queue.put(
                             ServerSentEvent(
@@ -905,6 +1177,10 @@ class AgentRuntime:
             cancelled = True
 
         if run_error is not None:
+            st = "timeout" if run_error[0] == "task_timeout" else "error"
+            trace.output_tokens = estimate_tokens(full_text)
+            trace.llm_calls = max(1, step_counter[0] + 1)
+            get_telemetry_store().record(trace.finalize(t_start=t_start, status=st))
             await self.db.update_task_run(
                 task_run_id,
                 status="failed",
@@ -936,7 +1212,13 @@ class AgentRuntime:
             return
 
         final_status = "cancelled" if cancelled else "completed"
-        total_ms = round((time.monotonic() - t_start) * 1000.0, 2)
+        total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        trace.exec_mode = "agent"
+        trace.output_tokens = estimate_tokens(full_text)
+        trace.llm_calls = max(1, step_counter[0] + 1)
+        get_telemetry_store().record(
+            trace.finalize(t_start=t_start, status="cancelled" if cancelled else "ok")
+        )
         await self.db.update_task_run(
             task_run_id,
             status=final_status,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 
 IntentKind = Literal[
@@ -146,12 +147,64 @@ _FUZZY_ANCHORS: tuple[str, ...] = (
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9']+")
 
-WEB_TOOLS = frozenset({"search_web", "fetch_url"})
+WEB_TOOLS = frozenset({"search_web", "search_news", "fetch_url"})
 RAG_TOOLS = frozenset({"search_knowledge_base", "list_files", "read_file", "search_files"})
 BOTH_TOOLS = WEB_TOOLS | RAG_TOOLS
 MESSAGE_TOOLS = frozenset(
     {"whatsapp_resolve_contact", "whatsapp_send_message", "mobile_list_adb_devices"}
 )
+
+# News-specific intent detection (today's/latest/breaking/location news).
+_NEWS_QUERY_RE = re.compile(
+    r"\b(?:"
+    r"news|headlines?|breaking\s+stories|current\s+events"
+    r"|what(?:'s|\s+is|\s+are)?\s+happening\s+(?:today|now|in\b)"
+    r"|what\s+happened\s+(?:today|yesterday|this\s+week)"
+    r"|daily\s+(?:brief|digest|roundup|update|updates)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+NEWS_SEARCH_QUALITY_RULE = """
+News Search Quality Rule:
+1. Call `search_news` FIRST to retrieve actual individual news articles (NOT news homepages).
+2. Prioritize articles published today in the user's local date and timezone.
+3. Verify publication dates and distinguish publication dates from updated dates.
+4. Retrieve at least 3 relevant unique stories when available.
+5. Extract the actual headline, key facts, location (if stated), publication time, and source.
+6. Provide 2-3 informative sentences summarizing every story.
+7. Link directly to the individual article URL as [Headline](URL), NOT a news portal homepage.
+8. Include citations/source links for every reported story.
+9. Avoid repeating the same story from multiple outlets.
+10. Never invent headlines, dates, events, or article URLs.
+If no current news is found:
+- Try an alternative query via `search_news` (e.g. broader topic or `timelimit="w"`).
+- Clearly state when current news could not be verified.
+- Never substitute generic news website links for actual news.
+Response format:
+- Heading with topic and current local date.
+- Numbered headlines.
+- 2-3 sentences summarizing each story.
+- Source name and publication time.
+- Direct article link.
+A list of news websites is NOT a valid answer to a request for news.
+""".strip()
+
+
+def build_news_routing_note(now: datetime | None = None) -> str:
+    """Build the news routing directive anchored to the user's local date/timezone."""
+    local_now = now if now is not None else datetime.now().astimezone()
+    date_str = local_now.strftime("%Y-%m-%d")
+    tz_label = local_now.strftime("%Z") or local_now.strftime("UTC%z")
+    return (
+        f"ROUTING DIRECTIVE: The user is asking for NEWS (current local date: "
+        f"{date_str} {tz_label}). Call `search_news` with a clean topic/location query "
+        "(and `timelimit='d'` first to prioritize today's articles). Optionally call "
+        "`fetch_url` only if you need to verify publication vs updated dates or missing facts.\n"
+        f"{NEWS_SEARCH_QUALITY_RULE}\n"
+        "Do NOT use or mention local RAG/knowledge base. Never claim a search ran unless "
+        "`search_news` or `search_web` was actually invoked."
+    )
 
 # Strong local/internal/owned-document signals -> RAG / file search.
 _RAG_STRONG_RE = re.compile(
@@ -343,6 +396,7 @@ class IntentDecision:
     message_text: str | None = None
     platform: str | None = None
     is_reply: bool = False
+    is_news: bool = False
     needs_current_info: bool = False
     confidence: float = 0.8
     reason: str = ""
@@ -561,7 +615,21 @@ def classify_intent(prompt: str) -> IntentDecision:
             ),
         )
 
-    # 3. Web search / current or location-specific information intent.
+    # 3. Web search / news / current or location-specific information intent.
+    is_news = bool(_NEWS_QUERY_RE.search(normalized))
+    if is_news:
+        return IntentDecision(
+            intent="web_search",
+            normalized_prompt=normalized,
+            web_query=_extract_web_query(normalized),
+            is_news=True,
+            needs_current_info=True,
+            confidence=0.93,
+            reason="news_search",
+            allowed_tools=WEB_TOOLS,
+            routing_note=build_news_routing_note(),
+        )
+
     if has_web_explicit or has_current:
         return IntentDecision(
             intent="web_search",

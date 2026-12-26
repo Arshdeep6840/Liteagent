@@ -159,6 +159,7 @@ class LiteAgentApiClient {
     required String approvalId,
     required String decision,
     Map<String, dynamic>? modifiedArgs,
+    String? rememberMode,
   }) async {
     final resp = await _client.post(
       Uri.parse('$_cleanBase/api/v1/approvals/$approvalId'),
@@ -166,9 +167,71 @@ class LiteAgentApiClient {
       body: jsonEncode({
         'decision': decision,
         if (modifiedArgs != null) 'modified_args': modifiedArgs,
+        if (rememberMode != null && rememberMode.isNotEmpty) 'remember_mode': rememberMode,
       }),
     );
     _ensureOk(resp);
+  }
+
+  Future<Map<String, dynamic>> getPermissions() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/permissions'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<void> setToolPermission({
+    required String toolName,
+    required String? mode,
+  }) async {
+    final resp = await _client.put(
+      Uri.parse('$_cleanBase/api/v1/permissions/tools/${Uri.encodeComponent(toolName)}'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'mode': mode}),
+    );
+    _ensureOk(resp);
+  }
+
+  Future<void> setCategoryPermission({
+    required String category,
+    required String mode,
+  }) async {
+    final resp = await _client.put(
+      Uri.parse('$_cleanBase/api/v1/permissions/categories/${Uri.encodeComponent(category)}'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'mode': mode}),
+    );
+    _ensureOk(resp);
+  }
+
+  Future<void> bulkPermissions(String action) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/permissions/bulk'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'action': action}),
+    );
+    _ensureOk(resp);
+  }
+
+  Future<void> setDisableAllTools(bool disabled) async {
+    final resp = await _client.put(
+      Uri.parse('$_cleanBase/api/v1/permissions/disable-all'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'disabled': disabled}),
+    );
+    _ensureOk(resp);
+  }
+
+  Future<List<Map<String, dynamic>>> getPermissionAudit({int limit = 30}) async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/permissions/audit?limit=$limit'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['items'] as List? ?? const []).cast<Map<String, dynamic>>();
   }
 
   Future<List<Map<String, dynamic>>> listDocs() async {

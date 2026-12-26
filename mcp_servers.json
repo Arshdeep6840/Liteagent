@@ -18,6 +18,7 @@
       "enabled": true,
       "tool_tiers": {
         "search_web": 1,
+        "search_news": 1,
         "fetch_url": 1
       }
     },

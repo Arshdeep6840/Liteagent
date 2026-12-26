@@ -1718,14 +1718,32 @@ class Database:
         capabilities: Sequence[str] = (),
         status: str = "online",
     ) -> dict[str, Any]:
-        """Register or update a paired PC/mobile device heartbeat."""
-        did = device_id or str(uuid4())
+        """Register or update a paired PC/mobile device heartbeat without duplicates."""
+        clean_id = (device_id or "").strip() or None
         now = utc_now_iso()
         caps_json = json.dumps(list(capabilities), ensure_ascii=False)
         async with self.connect() as conn:
-            existing = await (
-                await conn.execute("SELECT created_at FROM devices WHERE id = ?;", (did,))
-            ).fetchone()
+            existing = None
+            if clean_id is not None:
+                existing = await (
+                    await conn.execute(
+                        "SELECT id, created_at FROM devices WHERE id = ?;",
+                        (clean_id,),
+                    )
+                ).fetchone()
+            else:
+                existing = await (
+                    await conn.execute(
+                        """
+                        SELECT id, created_at FROM devices
+                        WHERE LOWER(name) = LOWER(?) AND LOWER(platform) = LOWER(?)
+                        ORDER BY last_seen_at DESC
+                        LIMIT 1;
+                        """,
+                        (name.strip(), platform.strip()),
+                    )
+                ).fetchone()
+            did = str(existing["id"]) if existing else (clean_id or str(uuid4()))
             created_at = str(existing["created_at"]) if existing else now
             await conn.execute(
                 """

@@ -57,8 +57,70 @@ class MobileDeviceBridge {
     return ok ?? false;
   }
 
+  /// Validates that [raw] is a safe external URL (`http`, `https`, or `mailto`).
+  static String? sanitizeSafeUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed.contains(RegExp(r'[\s\x00-\x1f\x7f]'))) {
+      return null;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme) return null;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'http' || scheme == 'https') {
+      if (uri.host.isEmpty) return null;
+      return uri.toString();
+    }
+    if (scheme == 'mailto') {
+      if (uri.path.isEmpty) return null;
+      return uri.toString();
+    }
+    return null;
+  }
+
+  /// Optional override used by tests to intercept external URL launches.
+  @visibleForTesting
+  static Future<bool> Function(String url)? debugUrlLauncher;
+
+  /// Opens an `http`, `https`, or `mailto` URL in the OS default handler on
+  /// Android, iOS, and desktop (Windows, macOS, Linux).
   static Future<bool> openUrl(String url) async {
-    final ok = await _channel.invokeMethod<bool>('openUrl', {'url': url});
-    return ok ?? false;
+    final clean = sanitizeSafeUrl(url);
+    if (clean == null || kIsWeb) return false;
+
+    final override = debugUrlLauncher;
+    if (override != null) {
+      return override(clean);
+    }
+
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        final ok = await _channel.invokeMethod<bool>('openUrl', {'url': clean});
+        return ok ?? false;
+      } on MissingPluginException {
+        return false;
+      } on PlatformException {
+        return false;
+      }
+    }
+
+    try {
+      ProcessResult res;
+      if (Platform.isWindows) {
+        res = await Process.run(
+          'rundll32',
+          ['url.dll,FileProtocolHandler', clean],
+          runInShell: false,
+        );
+      } else if (Platform.isMacOS) {
+        res = await Process.run('open', [clean], runInShell: false);
+      } else if (Platform.isLinux) {
+        res = await Process.run('xdg-open', [clean], runInShell: false);
+      } else {
+        return false;
+      }
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
   }
 }

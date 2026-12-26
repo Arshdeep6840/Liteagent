@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
+from liteagent.admin_events import publish_admin_event
 from liteagent.control.permission_manager import (
     TOOL_CATEGORIES,
     PermissionManager,
@@ -138,7 +139,9 @@ async def set_tool_permission(
             detail=f"Unknown tool '{tool_name}'.",
         )
     pm = _get_pm(request)
-    return await pm.set_tool_permission(principal.user_id, tool_name, body.mode)
+    res = await pm.set_tool_permission(principal.user_id, tool_name, body.mode)
+    publish_admin_event("permission_changed", {"tool_name": tool_name, "mode": body.mode})
+    return res
 
 
 @router.put("/categories/{category}")
@@ -155,7 +158,9 @@ async def set_category_permission(
             detail=f"Unknown category '{category}'.",
         )
     pm = _get_pm(request)
-    return await pm.set_category_permission(principal.user_id, category, body.mode)
+    res = await pm.set_category_permission(principal.user_id, category, body.mode)
+    publish_admin_event("permission_changed", {"category": category, "mode": body.mode})
+    return res
 
 
 @router.post("/bulk")
@@ -167,7 +172,9 @@ async def bulk_update_permissions(
     """Apply allow_all, ask_all, reject_all, reset_defaults, or revoke_all."""
     tool_names = [t.name for t in request.app.state.mcp_client.list_tools()]
     pm = _get_pm(request)
-    return await pm.apply_bulk_action(principal.user_id, body.action, tool_names)
+    res = await pm.apply_bulk_action(principal.user_id, body.action, tool_names)
+    publish_admin_event("permission_changed", {"bulk": body.action})
+    return res
 
 
 @router.put("/disable-all")
@@ -187,6 +194,7 @@ async def set_disable_all_tools(
         old_mode="disabled" if prev else "enabled",
         new_mode="disabled" if body.disabled else "enabled",
     )
+    publish_admin_event("permission_changed", {"tools_disabled": body.disabled})
     return {"tools_disabled": body.disabled}
 
 

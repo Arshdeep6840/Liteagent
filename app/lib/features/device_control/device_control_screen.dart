@@ -19,6 +19,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   List<Map<String, dynamic>> _audit = [];
   String? _message;
   bool _loading = true;
+  bool _registering = false;
 
   @override
   void initState() {
@@ -48,21 +49,44 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   }
 
   Future<void> _registerThisDevice() async {
+    if (_registering) return;
+    setState(() => _registering = true);
     try {
       final info = await MobileDeviceBridge.getDeviceInfo();
       final platform = (info['platform'] ?? 'android').toString();
       final supported = {'windows', 'linux', 'macos', 'android', 'ios'};
       final resolvedPlatform = supported.contains(platform) ? platform : 'android';
+      final deviceName = (info['model'] ?? info['name'] ?? 'LiteAgent Device').toString().trim();
+      final slug = deviceName
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+          .replaceAll(RegExp(r'^-+|-+$'), '');
+      final stableId = '$resolvedPlatform-${slug.isEmpty ? 'device' : slug}';
       final caps = (info['capabilities'] as List?)?.map((e) => e.toString()).toList() ?? [];
+      final alreadyExists = _devices.any(
+        (d) =>
+            d['id'] == stableId ||
+            (d['name']?.toString().toLowerCase() == deviceName.toLowerCase() &&
+                d['platform']?.toString().toLowerCase() == resolvedPlatform.toLowerCase()),
+      );
       await widget.apiClient.registerDevice(
-        name: (info['model'] ?? info['name'] ?? 'LiteAgent Device').toString(),
+        deviceId: stableId,
+        name: deviceName,
         platform: resolvedPlatform,
         capabilities: caps,
       );
-      if (mounted) setState(() => _message = 'Registered this device with Hub.');
+      if (mounted) {
+        setState(
+          () => _message = alreadyExists
+              ? 'Device updated (already registered).'
+              : 'Registered this device with Hub.',
+        );
+      }
       await _load();
     } catch (e) {
       if (mounted) setState(() => _message = 'Register failed: $e');
+    } finally {
+      if (mounted) setState(() => _registering = false);
     }
   }
 
@@ -139,9 +163,9 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                                 label: const Text('Reset Stop'),
                               ),
                             OutlinedButton.icon(
-                              onPressed: _registerThisDevice,
+                              onPressed: _registering ? null : _registerThisDevice,
                               icon: const Icon(Icons.devices_outlined),
-                              label: const Text('Register This Device'),
+                              label: Text(_registering ? 'Registering…' : 'Register This Device'),
                             ),
                           ],
                         ),

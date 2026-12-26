@@ -155,6 +155,17 @@ async def test_control_api_devices_audit_and_emergency_stop(
         assert reg.status_code == 200
         dev_id = reg.json()["id"]
 
+        # Registering the same (name, platform) again WITHOUT device_id must NOT duplicate
+        reg_dup = client.post(
+            "/api/v1/devices/register",
+            headers=headers,
+            json={"name": "pixel test", "platform": "android", "capabilities": ["openApp"]},
+        )
+        assert reg_dup.status_code == 200
+        assert reg_dup.json()["id"] == dev_id
+        devs_list = client.get("/api/v1/devices", headers=headers).json()["devices"]
+        assert len(devs_list) == 1
+
         cmd = client.post(
             f"/api/v1/devices/{dev_id}/commands",
             headers=headers,

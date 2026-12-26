@@ -225,7 +225,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     setState(() => _approvals.add(data));
   }
 
-  Future<void> _decideApproval(Map<String, dynamic> ap, String decision) async {
+  Future<void> _decideApproval(
+    Map<String, dynamic> ap,
+    String decision, {
+    String? rememberMode,
+  }) async {
     final id = '${ap['approval_id'] ?? ''}';
     _resolvedApprovalIds.add(id);
     if (mounted) {
@@ -237,7 +241,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       await widget.apiClient.decideApproval(
         approvalId: id,
         decision: decision,
+        rememberMode: rememberMode,
       );
+      if (mounted && rememberMode != null && rememberMode.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Saved ${ap['tool_name']} → ${rememberMode.replaceAll('_', ' ')}',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         final msg = e.toString();
@@ -645,9 +660,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               bottomRight: Radius.circular(6),
             ),
           ),
-          child: SelectableText(
-            content,
+          child: LinkifiedSelectableText(
+            text: content,
             style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.4),
+            linkColor: Colors.white,
           ),
         ),
       );
@@ -772,7 +788,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     ),
                     child: ApprovalCard(
                       approval: ap,
-                      onDecide: (decision, _) => _decideApproval(ap, decision),
+                      onDecide: (decision, _, {rememberMode}) =>
+                          _decideApproval(ap, decision, rememberMode: rememberMode),
                     ),
                   ),
                 if (_genStage.isNotEmpty)

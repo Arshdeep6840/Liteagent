@@ -11,6 +11,7 @@ import '../automation/jobs_screen.dart';
 import '../device_control/device_control_screen.dart';
 import '../memory/memory_screen.dart';
 import '../offline/model_manager.dart';
+import '../permissions/permissions_screen.dart';
 
 class SettingsSheet extends StatefulWidget {
   final LiteAgentApiClient apiClient;
@@ -247,6 +248,16 @@ class _SettingsSheetState extends State<SettingsSheet> {
             icon: const Icon(Icons.phonelink_setup_outlined),
             label: const Text('PC & Mobile Control'),
           ),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => PermissionsScreen(apiClient: widget.apiClient),
+              ),
+            ),
+            icon: const Icon(Icons.shield_outlined),
+            label: const Text('Permissions & Approvals'),
+          ),
           const Divider(height: 28),
           Text(
             'Model: $activeModel • Status: ${_health?['status'] ?? 'offline'} '
@@ -437,8 +448,19 @@ class _SettingsSheetState extends State<SettingsSheet> {
               subtitle: Text('${t['server_name']}'),
               value: t['enabled'] == true,
               onChanged: (val) async {
-                await widget.apiClient.toggleTool(name: '${t['name']}', enabled: val);
-                await _load();
+                final prev = t['enabled'];
+                setState(() => t['enabled'] = val);
+                try {
+                  await widget.apiClient.toggleTool(name: '${t['name']}', enabled: val);
+                } catch (e) {
+                  if (!mounted) return;
+                  setState(() => t['enabled'] = prev);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Toggle failed: $e')),
+                    );
+                  }
+                }
               },
             ),
           ),

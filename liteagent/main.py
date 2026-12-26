@@ -138,6 +138,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.stt.unload()
         app.state.tts.unload()
         await scheduler.close()
+        await runtime.close()
         await mcp_client.close()
         await rag_store.close()
         await embedder.close()

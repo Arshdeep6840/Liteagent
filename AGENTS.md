@@ -10,3 +10,5 @@
    - **Tier 2 (Shell / Delete / Mutation):** Always pause execution, emit `approval_required`, and auto-reject after 5 minutes.
 6. **Canonical Path Sandboxing:** Validate all filesystem paths with `resolve_safe_path`, blocking `..` traversal, prefix collisions, null bytes, and symlink escapes outside `workspace_root`.
 7. **Agent Guardrails:** Enforce `max_steps=10`, per-task wall-clock timeout (`180s`), Pydantic argument validation, and context pruning at 80% of the active model's context window.
+8. **Performance Skill:** Follow `.agents/skills/liteagent-performance-optimization/SKILL.md` (`liteagent-performance-optimization`) for Fast Path vs Agent Path routing, pooled SSE streaming, stage telemetry, optimistic UI updates, and measured benchmarking without weakening security or permissions.
+9. **News Search Quality Rule:** Follow `.agents/rules/news-search.md` for any news search feature, tool, or prompt: return verified, deduplicated, dated individual news articles via `search_news`, never generic news portal homepages.

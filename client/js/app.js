@@ -1439,7 +1439,7 @@ function switchSettingsTab(tab) {
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-selected", active ? "true" : "false");
   });
-  if (isPerm) permissionsPanel.load();
+  if (isPerm) permissionsPanel.load({ silent: true });
 }
 
 function openSettings(tab = "general") {

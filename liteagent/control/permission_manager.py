@@ -89,7 +89,7 @@ def categorize_tool(tool_name: str, server_name: str) -> str:
 
     if srv == "browser_control" or name.startswith("browser_"):
         return "Browser Tools"
-    if srv == "web_search" or name in {"search_web", "fetch_url"}:
+    if srv == "web_search" or name in {"search_web", "search_news", "fetch_url"}:
         return "Web Search Tools"
     if srv == "workspace_fs" or name in _FS_TOOL_NAMES:
         return "File System Tools"
@@ -160,7 +160,12 @@ def describe_tool_action(
         consequence = "Sends real mouse or keyboard input to your active desktop window."
     elif "browser_click" in low or "browser_fill" in low:
         consequence = "Interacts with a live website element or submits form data."
-    elif "search_web" in low or "fetch_url" in low or "browser_navigate" in low:
+    elif (
+        "search_web" in low
+        or "search_news" in low
+        or "fetch_url" in low
+        or "browser_navigate" in low
+    ):
         consequence = "Sends a read request to an external website or search engine."
     elif risk_tier == 0:
         consequence = "Read-only inspection with no modification expected."

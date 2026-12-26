@@ -76,40 +76,22 @@ async def chat_stream(
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    if image_attachments and not body.model_override:
-        model_name = settings.vision_model
-        route_stage = "vision"
-    else:
-        router_svc = getattr(request.app.state, "model_router", None)
-        if router_svc is not None:
-            decision = await router_svc.route(body.prompt, model_override=body.model_override)
-            model_name = decision.model
-            route_stage = decision.stage
-        else:
-            model_name = body.model_override or settings.model
-            route_stage = "default"
+    from liteagent.perf import is_trivial_greeting
 
-    memory_context: list[str] = []
-    memory_store = getattr(request.app.state, "memory_store", None)
-    if memory_store is not None:
-        mems = await memory_store.retrieve_for_turn(body.prompt)
-        memory_context = [f"[{m['category']}] {m['content']}" for m in mems]
-
-    max_steps = min(body.max_steps, settings.max_steps)
-
-    await db.add_message(
-        session_id=session_id,
-        role="user",
-        content=body.prompt,
-        token_count=estimate_tokens(body.prompt),
-    )
-
-    # Fast-path deterministic actions (e.g. "open youtube", "pc status") in <100ms.
+    # Fast-path deterministic actions (e.g. "open youtube", "pc status", "157 * 284") in <20ms
+    # BEFORE memory retrieval or model routing.
     if not image_attachments and settings.host_control_enabled:
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         fast = await asyncio.to_thread(try_fast_action, body.prompt)
         if fast is not None:
-            duration_ms = int((time.monotonic() - t0) * 1000)
+            model_name = body.model_override or settings.model
+            await db.add_message(
+                session_id=session_id,
+                role="user",
+                content=body.prompt,
+                token_count=estimate_tokens(body.prompt),
+            )
+            duration_ms = int((time.perf_counter() - t0) * 1000)
             state_payload = json.dumps({"route": "fast_action", "tool": fast.tool_name})
             task_run_id = await db.create_task_run(
                 session_id=session_id,
@@ -147,6 +129,22 @@ async def chat_stream(
                 step_count=1,
                 first_attempt_valid=True,
             )
+            from liteagent.telemetry import RequestTrace, get_telemetry_store, infer_provider
+
+            f_trace = RequestTrace(
+                model=model_name,
+                provider=infer_provider(settings.llm_base_url),
+                exec_mode="fast_action",
+                intent=fast.tool_name,
+                tool_ms=float(duration_ms),
+                ttft_ms=float(duration_ms),
+                output_tokens=estimate_tokens(fast.reply),
+                llm_calls=0,
+                tool_timings=[
+                    {"tool_name": fast.tool_name, "duration_ms": duration_ms, "ok": True}
+                ],
+            )
+            get_telemetry_store().record(f_trace.finalize(t_start=t0, status="ok"))
             yield ServerSentEvent(
                 event="status",
                 data=SSEStatusEvent(
@@ -189,6 +187,39 @@ async def chat_stream(
                 ).model_dump(),
             )
             return
+
+    # Run model routing, memory retrieval (skipped for trivial greetings), and user save
+    # concurrently so independent I/O never adds serial latency.
+    router_svc = getattr(request.app.state, "model_router", None)
+    memory_store = getattr(request.app.state, "memory_store", None)
+    skip_memory = not image_attachments and is_trivial_greeting(body.prompt)
+
+    async def _resolve_model() -> tuple[str, str]:
+        if image_attachments and not body.model_override:
+            return settings.vision_model, "vision"
+        if router_svc is not None:
+            decision = await router_svc.route(body.prompt, model_override=body.model_override)
+            return decision.model, decision.stage
+        return body.model_override or settings.model, "default"
+
+    async def _fetch_mem() -> list[str]:
+        if memory_store is None or skip_memory:
+            return []
+        mems = await memory_store.retrieve_for_turn(body.prompt)
+        return [f"[{m['category']}] {m['content']}" for m in mems]
+
+    (model_name, route_stage), memory_context, _ = await asyncio.gather(
+        _resolve_model(),
+        _fetch_mem(),
+        db.add_message(
+            session_id=session_id,
+            role="user",
+            content=body.prompt,
+            token_count=estimate_tokens(body.prompt),
+        ),
+    )
+
+    max_steps = min(body.max_steps, settings.max_steps)
 
     history = await db.list_messages(session_id)
 

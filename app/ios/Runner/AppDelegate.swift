@@ -50,8 +50,12 @@ import UIKit
           result(FlutterError(code: "BAD_URL", message: "Invalid shortcut URL", details: nil))
         }
       case "openUrl":
-        guard let raw = args["url"] as? String, let url = URL(string: raw) else {
-          result(FlutterError(code: "INVALID_ARGS", message: "url required", details: nil))
+        guard let raw = args["url"] as? String,
+              let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https", "mailto"].contains(scheme)
+        else {
+          result(FlutterError(code: "INVALID_ARGS", message: "Valid http, https, or mailto url required", details: nil))
           return
         }
         UIApplication.shared.open(url, options: [:]) { ok in result(ok) }

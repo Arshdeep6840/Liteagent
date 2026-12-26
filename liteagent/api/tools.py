@@ -48,6 +48,12 @@ async def toggle_tool(body: ToolToggleRequest, request: Request) -> Any:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"MCP server '{body.server_name}' not found.",
             )
+        from liteagent.admin_events import publish_admin_event
+
+        publish_admin_event(
+            "tool_changed",
+            {"server_name": body.server_name, "enabled": body.enabled},
+        )
         return {
             "server_name": body.server_name,
             "enabled": body.enabled,
@@ -61,4 +67,7 @@ async def toggle_tool(body: ToolToggleRequest, request: Request) -> Any:
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Tool '{target_tool}' not found.",
         )
+    from liteagent.admin_events import publish_admin_event
+
+    publish_admin_event("tool_changed", {"tool_name": target_tool, "enabled": body.enabled})
     return _to_tool_response(updated)

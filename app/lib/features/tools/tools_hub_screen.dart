@@ -8,6 +8,7 @@ import '../common/ui_components.dart';
 import '../device_control/device_control_screen.dart';
 import '../knowledge/knowledge_drawer.dart';
 import '../memory/memory_screen.dart';
+import '../permissions/permissions_screen.dart';
 
 /// Unified Agents, MCP Tools, Device Control, Knowledge, Memory & Jobs hub.
 class ToolsHubScreen extends StatefulWidget {
@@ -73,6 +74,15 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
       appBar: AppBar(
         title: const Text('Agents & Tools'),
         actions: [
+          IconButton(
+            tooltip: 'Permissions & Approvals',
+            icon: const Icon(Icons.shield_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => PermissionsScreen(apiClient: widget.apiClient),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: 'Refresh tools',
             icon: const Icon(Icons.refresh),

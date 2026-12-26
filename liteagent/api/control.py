@@ -89,6 +89,9 @@ async def emergency_stop(request: Request) -> dict[str, Any]:
         except Exception:
             pass
 
+    from liteagent.admin_events import publish_admin_event
+
+    publish_admin_event("security_changed", {"emergency_stopped": True})
     return {
         "emergency_stopped": True,
         "active_tasks_cancelled": max(runtime_cancelled, db_tasks_cancelled),
@@ -103,6 +106,9 @@ async def emergency_stop_reset(request: Request) -> dict[str, Any]:
     """Clear the emergency stop kill-switch so new tasks and device controls can execute."""
     data_dir = request.app.state.settings.db_path.parent.resolve()
     reset_emergency_stop(data_dir)
+    from liteagent.admin_events import publish_admin_event
+
+    publish_admin_event("security_changed", {"emergency_stopped": False})
     return {"emergency_stopped": False}
 
 

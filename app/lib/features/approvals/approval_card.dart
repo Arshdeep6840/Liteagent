@@ -6,7 +6,11 @@ import 'package:flutter/services.dart';
 
 class ApprovalCard extends StatefulWidget {
   final Map<String, dynamic> approval;
-  final Future<void> Function(String decision, Map<String, dynamic>? modifiedArgs) onDecide;
+  final Future<void> Function(
+    String decision,
+    Map<String, dynamic>? modifiedArgs, {
+    String? rememberMode,
+  }) onDecide;
 
   const ApprovalCard({super.key, required this.approval, required this.onDecide});
 
@@ -19,6 +23,7 @@ class _ApprovalCardState extends State<ApprovalCard> {
   Timer? _timer;
   Duration _remaining = Duration.zero;
   bool _submitting = false;
+  String _rememberMode = '';
 
   @override
   void initState() {
@@ -48,7 +53,11 @@ class _ApprovalCardState extends State<ApprovalCard> {
     setState(() => _submitting = true);
     HapticFeedback.lightImpact();
     try {
-      await widget.onDecide(decision, null);
+      await widget.onDecide(
+        decision,
+        null,
+        rememberMode: _rememberMode.isEmpty ? null : _rememberMode,
+      );
     } catch (_) {
       // Parent handles dismissal & error notification.
     } finally {
@@ -61,7 +70,12 @@ class _ApprovalCardState extends State<ApprovalCard> {
     final mins = _remaining.inMinutes.remainder(60).toString().padLeft(2, '0');
     final secs = _remaining.inSeconds.remainder(60).toString().padLeft(2, '0');
     final tier = (widget.approval['risk_tier'] as num?)?.toInt() ?? 1;
-    final borderColor = tier >= 2 ? Colors.redAccent : Colors.amber;
+    final sensitive = widget.approval['sensitive_safeguard'] == true;
+    final category = widget.approval['category']?.toString() ?? '';
+    final server = widget.approval['server_name']?.toString() ?? '';
+    final target = widget.approval['target_resource']?.toString() ?? '';
+    final consequences = widget.approval['consequences']?.toString() ?? '';
+    final borderColor = (tier >= 2 || sensitive) ? Colors.redAccent : Colors.amber;
     return Card(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -89,6 +103,36 @@ class _ApprovalCardState extends State<ApprovalCard> {
                 ),
               ],
             ),
+            if (sensitive) ...[
+              const SizedBox(height: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
+                ),
+                child: const Text(
+                  'Sensitive safeguard — approval required',
+                  style: TextStyle(fontSize: 11, color: Colors.amber, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+            if (category.isNotEmpty || target.isNotEmpty || consequences.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              if (category.isNotEmpty)
+                Text(
+                  'Category: $category${server.isNotEmpty ? ' • $server' : ''}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              if (target.isNotEmpty)
+                Text(
+                  'Target: $target',
+                  style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                ),
+              if (consequences.isNotEmpty)
+                Text('Impact: $consequences', style: const TextStyle(fontSize: 12)),
+            ],
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 130),
@@ -106,6 +150,23 @@ class _ApprovalCardState extends State<ApprovalCard> {
                   ),
                 ),
               ),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              initialValue: _rememberMode,
+              isDense: true,
+              isExpanded: true,
+              decoration: InputDecoration(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              items: const [
+                DropdownMenuItem(value: '', child: Text('This time only (Ask again)')),
+                DropdownMenuItem(value: 'always_allow', child: Text('Remember: Always Allow')),
+                DropdownMenuItem(value: 'ask_me', child: Text('Remember: Ask Me')),
+                DropdownMenuItem(value: 'always_reject', child: Text('Remember: Always Reject')),
+              ],
+              onChanged: _submitting ? null : (v) => setState(() => _rememberMode = v ?? ''),
             ),
             const SizedBox(height: 10),
             Row(
@@ -131,7 +192,9 @@ class _ApprovalCardState extends State<ApprovalCard> {
                           child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                         )
                       : const Icon(Icons.check_rounded, size: 18),
-                  label: const Text('Approve'),
+                  label: Text(
+                    _rememberMode == 'always_allow' ? 'Approve & Remember' : 'Approve Once',
+                  ),
                 ),
               ],
             ),
