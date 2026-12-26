@@ -108,6 +108,17 @@
         "mobile_press_key": 1,
         "mobile_file_transfer": 2
       }
+    },
+    "whatsapp_bridge": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_servers/whatsapp_bridge.py"],
+      "enabled": true,
+      "host_control": true,
+      "tool_tiers": {
+        "whatsapp_resolve_contact": 0,
+        "whatsapp_send_message": 2
+      }
     }
   }
 }

@@ -40,7 +40,11 @@ async def _get_store() -> RAGStore:
 
 @mcp.tool()
 async def search_knowledge_base(query: str, top_k: int = 5) -> str:
-    """Search indexed local documents using hybrid sqlite-vec + FTS5 RAG (Tier 0)."""
+    """Search ONLY the user's indexed LOCAL/UPLOADED documents via RAG (Tier 0).
+
+    Do NOT use this for internet searches, latest news, prices, tutorials, courses,
+    weather, or websites — use `search_web` for external information.
+    """
     store = await _get_store()
     return await store.search_formatted(query=query, top_k=max(1, min(top_k, 20)))
 

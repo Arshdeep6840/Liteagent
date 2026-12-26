@@ -70,6 +70,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String _routePreference = 'auto';
   String _genStage = '';
   bool _streaming = false;
+  bool _authValid = false;
 
   static const _shortcuts = <(IconData, String, String)>[
     (Icons.auto_awesome_outlined, 'Ask anything', 'Give me a concise briefing on my PC status'),
@@ -89,6 +90,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         HubConnectivityWatcher(
           apiClient: widget.apiClient,
           onReconnect: () async {
+            await _bootstrap();
             await _taskQueue.flushAll(widget.apiClient);
             if (_sessionId != null) await _selectSession(_sessionId!);
           },
@@ -191,10 +193,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _bootstrap() async {
+    if (widget.apiClient.apiToken.trim().isEmpty) {
+      if (mounted) setState(() => _authValid = false);
+      return;
+    }
     try {
-      final sessions = await widget.apiClient.listSessions();
+      await widget.apiClient.getTokenIdentity().timeout(const Duration(seconds: 4));
+      final sessions = await widget.apiClient.listSessions().timeout(const Duration(seconds: 5));
       if (!mounted) return;
       setState(() {
+        _authValid = true;
         _sessions
           ..clear()
           ..addAll(sessions);
@@ -202,8 +210,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (sessions.isNotEmpty && _sessionId == null) {
         await _selectSession('${sessions.first['id']}');
       }
-    } catch (_) {
-      // unconfigured token or offline
+    } catch (e) {
+      if (!mounted) return;
+      if (e.toString().contains('401')) {
+        setState(() => _authValid = false);
+      }
     }
   }
 
@@ -516,13 +527,25 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         const SizedBox(height: 6),
         Text(
           online
-              ? 'Private local AI assistant with PC & mobile controls.'
+              ? (_authValid
+                  ? 'Connected automatically — private local AI ready.'
+                  : 'Open Settings to generate or paste your personal token.')
               : 'Offline mode active — local model & queued tasks ready.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
+        if (!_authValid) ...[
+          const SizedBox(height: LiteAgentTokens.md),
+          Center(
+            child: FilledButton.icon(
+              onPressed: () => setState(() => _tabIndex = 3),
+              icon: const Icon(Icons.key_outlined, size: 18),
+              label: const Text('Connect / Generate Token'),
+            ),
+          ),
+        ],
         const SizedBox(height: LiteAgentTokens.xl),
         GridView.count(
           crossAxisCount: 2,

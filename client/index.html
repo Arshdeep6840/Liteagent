@@ -1,590 +1,284 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LiteAgent Hub</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0b1120;
-      --panel: #111827;
-      --panel-2: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #0ea5e9;
-      --accent-hover: #0284c7;
-      --danger: #ef4444;
-      --warn: #f59e0b;
-      --ok: #22c55e;
-      font-family: Inter, system-ui, -apple-system, sans-serif;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      display: flex;
-      height: 100vh;
-      overflow: hidden;
-    }
-    aside {
-      width: 264px;
-      background: var(--panel);
-      border-right: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      padding: 12px;
-      gap: 10px;
-      flex-shrink: 0;
-    }
-    @media (max-width: 820px) {
-      aside { display: none; }
-      aside.open { display: flex; position: fixed; inset: 0 auto 0 0; z-index: 20; }
-    }
-    .brand { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 1rem; padding: 4px 2px; }
-    .sessions { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-    .sess-item {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 0.86rem;
-      color: var(--muted); border: 1px solid transparent;
-    }
-    .sess-item:hover { background: var(--panel-2); color: var(--text); }
-    .sess-item.active { background: #0c4a6e; color: #fff; border-color: var(--accent); }
-    .sess-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-    .sess-del { background: transparent; color: var(--muted); padding: 2px 6px; font-size: 0.78rem; }
-    .sess-del:hover { color: var(--danger); }
-
-    .shell { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-    header {
-      padding: 10px 16px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-    .pill {
-      display: inline-flex; align-items: center; gap: 6px;
-      background: var(--panel-2); border: 1px solid var(--border);
-      padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; color: var(--muted);
-    }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
-    .dot.ok { background: var(--ok); }
-    header input {
-      margin-left: auto;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 10px;
-      width: 240px;
-      font-size: 0.85rem;
-    }
-    main {
-      flex: 1;
-      overflow-y: auto;
-      padding: 20px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      max-width: 880px;
-      width: 100%;
-      margin: 0 auto;
-    }
-    .empty {
-      margin: auto;
-      text-align: center;
-      max-width: 520px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      color: var(--muted);
-    }
-    .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-    .chip {
-      background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
-      border-radius: 999px; padding: 7px 14px; font-size: 0.85rem; cursor: pointer;
-    }
-    .chip:hover { border-color: var(--accent); }
-    .msg {
-      padding: 12px 15px;
-      border-radius: 14px;
-      line-height: 1.55;
-      max-width: 84%;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .msg.user { align-self: flex-end; background: var(--accent-hover); color: #fff; border-bottom-right-radius: 4px; }
-    .msg.assistant { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
-    .msg code { background: #020617; padding: 2px 6px; border-radius: 4px; font-size: 0.88em; }
-    .msg pre { background: #020617; padding: 10px 12px; border-radius: 8px; overflow-x: auto; border: 1px solid var(--border); }
-    .tool {
-      align-self: flex-start;
-      max-width: 84%;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 8px 12px;
-      font-size: 0.86rem;
-      color: var(--muted);
-    }
-    .tool summary { cursor: pointer; color: var(--text); font-weight: 500; }
-    .approval {
-      background: #2b1805;
-      border: 1px solid var(--warn);
-      border-radius: 12px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .approval.tier2 { background: #2c0b0e; border-color: var(--danger); }
-    .approval-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.92rem; }
-    .approval textarea {
-      background: #020617; color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 8px; font-family: ui-monospace, monospace; min-height: 76px;
-    }
-    .actions { display: flex; gap: 8px; justify-content: flex-end; }
-    footer { padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--border); }
-    form { display: flex; gap: 10px; max-width: 880px; margin: 0 auto; align-items: flex-end; }
-    textarea#prompt {
-      flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; padding: 10px 12px; resize: none; font: inherit; max-height: 140px;
-    }
-    textarea#prompt:focus { outline: none; border-color: var(--accent); }
-    button { border: none; border-radius: 8px; padding: 9px 15px; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
-    .btn-primary { background: var(--accent); color: #fff; }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-danger { background: var(--danger); color: #fff; }
-    .btn-ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
-    .hidden { display: none !important; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c1017" />
+  <title>LiteAgent</title>
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <script>
+    (function () {
+      try {
+        var pref = localStorage.getItem("liteagent_theme") || "dark";
+        var resolved = pref === "system"
+          ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
+          : pref;
+        document.documentElement.setAttribute("data-theme", resolved);
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
-  <aside id="sidebar">
-    <div class="brand">
-      <span>LiteAgent</span>
-      <button id="new-chat" class="btn-primary" style="padding:5px 10px;font-size:0.8rem;">+ New</button>
-    </div>
-    <div id="sessions" class="sessions"></div>
-  </aside>
+  <div id="app" class="app">
+    <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
-  <div class="shell">
-    <header>
-      <button id="menu-btn" class="btn-ghost" style="padding:5px 10px;">Sessions</button>
-      <span class="pill"><span id="health-dot" class="dot"></span><span id="health">Checking…</span></span>
-      <button id="control-btn" class="btn-ghost" style="padding:5px 10px;">Control &amp; Audit</button>
-      <button id="estop-btn" class="btn-danger" style="padding:5px 10px;">Emergency Stop</button>
-      <input id="token" type="password" placeholder="Paste personal token…" />
-      <button id="gen-token-btn" class="btn-primary" style="padding:5px 10px;">Generate Token</button>
-    </header>
-    <div id="token-modal" class="hidden" style="position:fixed;inset:0;background:rgba(2,6,23,.72);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;">
-      <div style="background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:20px;max-width:480px;width:100%;display:flex;flex-direction:column;gap:12px;">
-        <strong style="font-size:1.05rem;">Your Personal Lite Agent Token</strong>
-        <div style="background:#451a03;border:1px solid var(--warn);color:#fde68a;border-radius:10px;padding:10px 12px;font-size:0.84rem;line-height:1.45;">
-          <strong>Important Warning:</strong> Generating a new token starts a <strong>fresh account</strong> — all previous chats under another token will <strong>not</strong> appear here and will be inaccessible unless you keep and re-paste your old token. Only a one-way hash is stored, so <strong>keep this token secure</strong> to access this chat in the future on mobile and desktop.
+    <!-- Collapsible Left Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Conversation history">
+      <div class="sidebar-inner">
+        <div class="sidebar-top">
+          <a href="/" class="brand" id="brand-home">
+            <span class="brand-mark" data-icon="logo"></span>
+            <span>LiteAgent</span>
+            <span class="brand-badge">Local</span>
+          </a>
+          <button type="button" id="sidebar-collapse-btn" class="icon-btn" title="Collapse sidebar" aria-label="Collapse sidebar" data-icon="panelLeft"></button>
         </div>
-        <textarea id="gen-token-val" readonly rows="2" style="background:#020617;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px;font-family:ui-monospace,monospace;font-size:0.82rem;"></textarea>
-        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
-          <button id="tok-copy-btn" type="button" class="btn-ghost">Copy Token</button>
-          <button id="tok-use-btn" type="button" class="btn-primary">Use &amp; Save</button>
-          <button id="tok-close-btn" type="button" class="btn-ghost">Close</button>
+
+        <button type="button" id="new-chat-btn" class="new-chat-btn">
+          <span data-icon="plus"></span>
+          <span>New Chat</span>
+          <span class="kbd-hint hide-sm">Ctrl+Shift+O</span>
+        </button>
+
+        <div class="search-wrap">
+          <span data-icon="search" data-icon-cls="icon-sm"></span>
+          <input id="session-search" class="search-input" type="search" placeholder="Search conversations…" aria-label="Search conversations" autocomplete="off" />
+          <button type="button" id="search-clear" class="search-clear hidden" aria-label="Clear search" data-icon="x" data-icon-cls="icon-sm"></button>
+        </div>
+
+        <div id="sessions-scroll" class="sessions-scroll" role="navigation" aria-label="Recent conversations"></div>
+
+        <div class="sidebar-footer">
+          <div class="sidebar-footer-row">
+            <button type="button" id="settings-btn" class="sidebar-footer-btn">
+              <span data-icon="settings"></span>
+              <span>Settings</span>
+              <span id="sidebar-auth-pill" class="meta-pill">Guest</span>
+            </button>
+            <button type="button" id="theme-quick-btn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme"></button>
+          </div>
+          <a id="admin-nav-link" href="/admin/" class="sidebar-footer-btn hidden">
+            <span data-icon="shield"></span>
+            <span>Admin Dashboard</span>
+            <span data-icon="external" data-icon-cls="icon-sm" style="margin-left:auto;"></span>
+          </a>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="sidebar-toggle-btn" class="icon-btn" title="Toggle sessions" aria-label="Toggle sessions" data-icon="menu"></button>
+          <button type="button" id="model-btn" class="model-trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span id="model-dot" class="status-dot"></span>
+            <span id="model-label" class="model-trigger-name">Loading…</span>
+            <span data-icon="chevronDown" data-icon-cls="icon-sm"></span>
+          </button>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" id="mcp-btn" class="top-pill" title="MCP servers & tools" aria-haspopup="true" aria-expanded="false">
+            <span id="mcp-dot" class="status-dot"></span>
+            <span id="mcp-label">MCP</span>
+          </button>
+
+          <button type="button" id="sessions-btn" class="top-pill hide-md" title="Sessions">
+            <span data-icon="message" data-icon-cls="icon-sm"></span>
+            <span>Sessions</span>
+          </button>
+
+          <button type="button" id="control-btn" class="top-pill" title="Control & Audit">
+            <span data-icon="shield" data-icon-cls="icon-sm"></span>
+            <span class="hide-sm">Control &amp; Audit</span>
+          </button>
+
+          <button type="button" id="estop-btn" class="btn btn-sm btn-estop" title="Emergency Stop — cancel all running tasks and tools">
+            <span data-icon="octagon" data-icon-cls="icon-sm"></span>
+            <span class="estop-label">Emergency Stop</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="estop-banner" class="estop-banner hidden" role="alert">
+        <span data-icon="shieldAlert" data-icon-cls="icon-sm"></span>
+        <span>Emergency Stop is engaged. Host &amp; tool actions are paused.</span>
+        <button type="button" id="estop-banner-reset" class="btn btn-sm btn-secondary">Reset Stop</button>
+      </div>
+
+      <!-- Chat Stream -->
+      <div id="chat-scroll" class="chat-scroll">
+        <div id="chat" class="chat-container"></div>
+        <button type="button" id="scroll-bottom-btn" class="scroll-bottom-btn hidden" aria-label="Scroll to latest">
+          <span data-icon="arrowDown" data-icon-cls="icon-sm"></span>
+          <span>Latest</span>
+        </button>
+      </div>
+
+      <!-- Bottom Composer -->
+      <div class="composer-dock">
+        <div class="composer-inner">
+          <form id="composer-form" class="composer-card" novalidate>
+            <div id="attach-strip" class="attach-strip hidden"></div>
+            <textarea
+              id="prompt"
+              class="composer-input"
+              rows="1"
+              placeholder="Ask LiteAgent or delegate a task…"
+              aria-label="Message prompt"
+            ></textarea>
+            <div class="composer-bar">
+              <div class="composer-bar-left">
+                <input id="file-input" type="file" accept="image/png,image/jpeg,image/webp" multiple class="hidden" />
+                <button type="button" id="attach-btn" class="icon-btn" title="Attach image (max 4)" aria-label="Attach image" data-icon="paperclip"></button>
+                <button type="button" id="composer-model-chip" class="composer-chip" title="Switch model">
+                  <span data-icon="cpu" data-icon-cls="icon-sm"></span>
+                  <span id="composer-model-name">local</span>
+                </button>
+                <span class="composer-chip hide-sm" title="3-tier human-in-the-loop safety">
+                  <span data-icon="shield" data-icon-cls="icon-sm"></span>
+                  <span>HITL Safe</span>
+                </span>
+              </div>
+              <div class="composer-bar-right">
+                <span class="composer-hint">Enter to send · Shift+Enter newline</span>
+                <button type="button" id="stop-btn" class="stop-btn hidden" aria-label="Stop generation">
+                  <span data-icon="square" data-icon-cls="icon-sm"></span>
+                  <span>Stop</span>
+                </button>
+                <button type="submit" id="send-btn" class="send-btn" aria-label="Send message" disabled>
+                  <span data-icon="arrowUp"></span>
+                </button>
+              </div>
+            </div>
+          </form>
+          <div id="composer-footnote" class="composer-footnote"></div>
         </div>
       </div>
     </div>
-    <section id="control-panel" class="hidden" style="background:var(--panel);border-bottom:1px solid var(--border);padding:12px 16px;max-height:260px;overflow-y:auto;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
-        <strong id="control-state">Control &amp; Audit</strong>
-        <div style="display:flex;gap:8px;">
-          <button id="estop-reset-btn" class="btn-ghost hidden" style="padding:5px 10px;font-size:0.8rem;">Reset Stop</button>
-          <button id="control-refresh-btn" class="btn-ghost" style="padding:5px 10px;font-size:0.8rem;">Refresh</button>
-          <button id="control-close-btn" class="btn-ghost" style="padding:5px 10px;font-size:0.8rem;">Close</button>
-        </div>
-      </div>
-      <div id="control-roots" style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;"></div>
-      <div id="control-devices" style="font-size:0.82rem;margin-bottom:8px;"></div>
-      <div id="control-audit" style="font-size:0.78rem;font-family:ui-monospace,monospace;"></div>
-    </section>
-    <main id="chat"></main>
-    <footer>
-      <form id="form">
-        <textarea id="prompt" rows="2" placeholder="Ask LiteAgent… (Enter to send, Shift+Enter for newline)"></textarea>
-        <button id="stop" type="button" class="btn-danger hidden">Stop</button>
-        <button id="send" type="submit" class="btn-primary">Send</button>
-      </form>
-    </footer>
   </div>
 
-  <script>
-    const chat = document.getElementById("chat");
-    const sessionsEl = document.getElementById("sessions");
-    const sidebar = document.getElementById("sidebar");
-    const tokenEl = document.getElementById("token");
-    const promptEl = document.getElementById("prompt");
-    const sendBtn = document.getElementById("send");
-    const stopBtn = document.getElementById("stop");
-    const controlPanel = document.getElementById("control-panel");
-    const estopBtn = document.getElementById("estop-btn");
-    const estopResetBtn = document.getElementById("estop-reset-btn");
-    let sessionId = null, taskRunId = null, abortCtrl = null;
+  <!-- Popovers (positioned dynamically) -->
+  <div id="model-popover" class="popover hidden" role="listbox" aria-label="Select model"></div>
+  <div id="mcp-popover" class="popover hidden" role="dialog" aria-label="MCP servers"></div>
 
-    async function loadControlPanel() {
-      if (!tokenEl.value.trim()) {
-        document.getElementById("control-state").textContent = "Paste Bearer token to inspect Control & Audit";
-        return;
-      }
-      try {
-        const [st, dev, aud] = await Promise.all([
-          fetch("/api/v1/control/status", { headers: authHeaders() }).then(r => r.json()),
-          fetch("/api/v1/devices", { headers: authHeaders() }).then(r => r.json()),
-          fetch("/api/v1/audit?limit=15", { headers: authHeaders() }).then(r => r.json()),
-        ]);
-        const stopped = !!st.emergency_stopped;
-        document.getElementById("control-state").textContent = stopped
-          ? "EMERGENCY STOP ENGAGED"
-          : `Control Ready (host_control=${st.host_control_enabled})`;
-        estopResetBtn.classList.toggle("hidden", !stopped);
-        document.getElementById("control-roots").textContent =
-          `Allowed roots: ${(st.allowed_roots || []).join(" | ")}`;
-        const devs = dev.devices || [];
-        document.getElementById("control-devices").innerHTML = devs.length
-          ? `<strong>Devices:</strong> ` + devs.map(d => `${esc(d.name)} (${esc(d.platform)}, ${esc(d.status)})`).join(", ")
-          : `<strong>Devices:</strong> None registered yet (ADB / Mobile app ready).`;
-        const rows = aud.items || [];
-        document.getElementById("control-audit").innerHTML = rows.length
-          ? rows.map(a => `<div>[${esc(a.approval_status)}] T${a.risk_tier} ${esc(a.tool_name)} (${a.duration_ms ?? 0}ms)</div>`).join("")
-          : `No tool executions logged yet.`;
-      } catch (err) {
-        document.getElementById("control-state").textContent = `Control fetch error: ${err}`;
-      }
-    }
+  <!-- Control & Audit Slide-Over Drawer -->
+  <div id="control-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="control-drawer" class="drawer hidden" aria-label="Control and audit panel">
+    <div class="drawer-head">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span data-icon="shield"></span>
+        <h2>Control &amp; Audit</h2>
+      </div>
+      <div style="display:flex;gap:4px;">
+        <button type="button" id="control-refresh-btn" class="icon-btn" title="Refresh" aria-label="Refresh" data-icon="refresh"></button>
+        <button type="button" id="control-close-btn" class="icon-btn" title="Close" aria-label="Close" data-icon="x"></button>
+      </div>
+    </div>
+    <div id="control-body" class="drawer-body"></div>
+  </aside>
 
-    document.getElementById("control-btn").onclick = () => {
-      controlPanel.classList.toggle("hidden");
-      if (!controlPanel.classList.contains("hidden")) loadControlPanel();
-    };
-    document.getElementById("control-close-btn").onclick = () => controlPanel.classList.add("hidden");
-    document.getElementById("control-refresh-btn").onclick = loadControlPanel;
-
-    const tokenModal = document.getElementById("token-modal");
-    const genTokenVal = document.getElementById("gen-token-val");
-    const tokCopyBtn = document.getElementById("tok-copy-btn");
-    document.getElementById("gen-token-btn").onclick = async () => {
-      if (tokenEl.value.trim()) {
-        const ok = confirm(
-          "Warning: Generating a NEW token starts fresh! You will lose access to your current chats unless you saved your old token. Continue?"
-        );
-        if (!ok) return;
-      }
-      try {
-        const headers = { "Content-Type": "application/json" };
-        if (location.hostname.includes("ngrok")) headers["ngrok-skip-browser-warning"] = "true";
-        const r = await fetch("/api/v1/tokens/generate", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ label: "web-user" }),
-        });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const d = await r.json();
-        genTokenVal.value = d.token;
-        tokCopyBtn.textContent = "Copy Token";
-        tokenModal.classList.remove("hidden");
-      } catch (err) {
-        alert(`Could not generate token: ${err}`);
-      }
-    };
-    tokCopyBtn.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(genTokenVal.value);
-        tokCopyBtn.textContent = "Copied!";
-      } catch {
-        genTokenVal.select();
-        document.execCommand("copy");
-        tokCopyBtn.textContent = "Copied!";
-      }
-    };
-    document.getElementById("tok-use-btn").onclick = () => {
-      const t = genTokenVal.value.trim();
-      tokenEl.value = t;
-      localStorage.setItem("liteagent_token", t);
-      sessionId = null;
-      tokenModal.classList.add("hidden");
-      renderEmpty();
-      loadSessions();
-    };
-    document.getElementById("tok-close-btn").onclick = () => tokenModal.classList.add("hidden");
-    tokenModal.addEventListener("click", (e) => {
-      if (e.target === tokenModal) tokenModal.classList.add("hidden");
-    });
-
-    function promptFirstTimeUser() {
-      if (tokenEl.value.trim()) return;
-      const box = document.createElement("div");
-      box.style.cssText = "margin-top:12px;background:#0c4a6e33;border:1px solid var(--accent);border-radius:12px;padding:14px;max-width:460px;font-size:0.86rem;line-height:1.45;";
-      box.innerHTML = `<strong>Welcome! Step 1:</strong> Generate your personal token (or paste your existing one in the top bar) to keep your chats private and synced across PC &amp; mobile.<br><button type="button" id="welcome-gen-btn" class="btn-primary" style="margin-top:10px;">Generate My Token</button>`;
-      const empty = chat.querySelector(".empty");
-      if (empty) {
-        empty.appendChild(box);
-        document.getElementById("welcome-gen-btn").onclick = () => document.getElementById("gen-token-btn").click();
-      }
-    }
-
-    estopBtn.onclick = async () => {
-      if (abortCtrl) abortCtrl.abort();
-      if (!tokenEl.value.trim()) { alert("Paste LITEAGENT_API_TOKEN first."); return; }
-      const r = await fetch("/api/v1/tasks/emergency-stop", { method: "POST", headers: authHeaders() });
-      const d = await r.json().catch(() => ({}));
-      controlPanel.classList.remove("hidden");
-      document.getElementById("control-state").textContent =
-        `EMERGENCY STOP ENGAGED (tasks=${d.active_tasks_cancelled ?? 0}, approvals=${d.approvals_rejected ?? 0})`;
-      estopResetBtn.classList.remove("hidden");
-      loadControlPanel();
-    };
-
-    estopResetBtn.onclick = async () => {
-      await fetch("/api/v1/tasks/emergency-stop/reset", { method: "POST", headers: authHeaders() });
-      loadControlPanel();
-    };
-
-    tokenEl.value = localStorage.getItem("liteagent_token") || "";
-    tokenEl.onchange = () => {
-      localStorage.setItem("liteagent_token", tokenEl.value.trim());
-      loadSessions();
-    };
-
-    document.getElementById("menu-btn").onclick = () => sidebar.classList.toggle("open");
-    document.getElementById("new-chat").onclick = () => {
-      sessionId = null;
-      renderEmpty();
-      renderSessionsList([]);
-      loadSessions();
-    };
-
-    const authHeaders = () => {
-      const h = { "Authorization": `Bearer ${tokenEl.value.trim()}` };
-      if (location.hostname.includes("ngrok")) h["ngrok-skip-browser-warning"] = "true";
-      return h;
-    };
-    const isNearBottom = () => (chat.scrollHeight - chat.scrollTop - chat.clientHeight) < 120;
-    const scrollIfNearBottom = (force = false) => {
-      if (force || isNearBottom()) chat.scrollTop = chat.scrollHeight;
-    };
-    const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-    const md = (s) => esc(s)
-      .replace(/```([\s\S]*?)```/g, (_, c) => `<pre><code>${c.trim()}</code></pre>`)
-      .replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`)
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-
-    function renderEmpty() {
-      chat.innerHTML = `
-        <div class="empty">
-          <h2 style="margin:0;color:var(--text);">Local-First AI Assistant</h2>
-          <p style="margin:0;font-size:0.92rem;">Private inference on 127.0.0.1 with 3-tier HITL tool safety.</p>
-          <div class="chips">
-            <button type="button" class="chip" data-q="Get my PC system status (CPU, RAM, disk)">PC system status</button>
-            <button type="button" class="chip" data-q="List files in my workspace">List workspace files</button>
-            <button type="button" class="chip" data-q="List open desktop windows">Open windows</button>
-            <button type="button" class="chip" data-q="Search my knowledge base for LiteAgent architecture">Search knowledge base</button>
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="settings-title">Workspace Settings</h2>
+        <button type="button" id="settings-close-btn" class="icon-btn" aria-label="Close" data-icon="x"></button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <div class="field-label"><span>Appearance</span></div>
+          <div id="theme-segment" class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-theme-pref="dark"><span data-icon="moon" data-icon-cls="icon-sm"></span>Dark</button>
+            <button type="button" data-theme-pref="light"><span data-icon="sun" data-icon-cls="icon-sm"></span>Light</button>
+            <button type="button" data-theme-pref="system"><span data-icon="monitor" data-icon-cls="icon-sm"></span>System</button>
           </div>
-        </div>`;
-      chat.querySelectorAll(".chip").forEach((c) => {
-        c.onclick = () => { promptEl.value = c.dataset.q; document.getElementById("form").requestSubmit(); };
-      });
-    }
-
-    async function checkHealth() {
-      if (document.hidden) return;
-      const dot = document.getElementById("health-dot");
-      try {
-        const headers = location.hostname.includes("ngrok") ? { "ngrok-skip-browser-warning": "true" } : {};
-        const r = await fetch("/api/v1/health", { headers });
-        const d = await r.json();
-        dot.classList.toggle("ok", d.llm_reachable !== false);
-        document.getElementById("health").textContent =
-          `${d.active_model || "local"} | MCP=${d.active_mcp_servers} | ${d.rss_mb} MB`;
-      } catch {
-        dot.classList.remove("ok");
-        document.getElementById("health").textContent = "Offline";
-      }
-    }
-
-    function renderSessionsList(rows) {
-      sessionsEl.innerHTML = "";
-      for (const s of rows) {
-        const row = document.createElement("div");
-        row.className = `sess-item ${s.id === sessionId ? "active" : ""}`;
-        row.innerHTML = `<span class="sess-title">${esc(s.title)}</span><button class="sess-del" title="Delete">✕</button>`;
-        row.querySelector(".sess-title").onclick = () => selectSession(s.id);
-        row.querySelector(".sess-del").onclick = async (e) => {
-          e.stopPropagation();
-          await fetch(`/api/v1/sessions/${s.id}`, { method: "DELETE", headers: authHeaders() });
-          if (sessionId === s.id) { sessionId = null; renderEmpty(); }
-          loadSessions();
-        };
-        sessionsEl.appendChild(row);
-      }
-    }
-
-    async function loadSessions() {
-      if (!tokenEl.value.trim()) return;
-      try {
-        const r = await fetch("/api/v1/sessions", { headers: authHeaders() });
-        if (r.ok) renderSessionsList(await r.json());
-      } catch {}
-    }
-
-    async function selectSession(id) {
-      sessionId = id;
-      sidebar.classList.remove("open");
-      const r = await fetch(`/api/v1/sessions/${id}/messages`, { headers: authHeaders() });
-      if (!r.ok) return;
-      const data = await r.json();
-      chat.innerHTML = "";
-      for (const m of (data.messages || [])) {
-        const div = document.createElement("div");
-        div.className = `msg ${m.role === "user" ? "user" : "assistant"}`;
-        div.innerHTML = md(m.content);
-        chat.appendChild(div);
-      }
-      if (!chat.children.length) renderEmpty();
-      chat.scrollTop = chat.scrollHeight;
-      loadSessions();
-    }
-
-    function renderApproval(ev) {
-      const box = document.createElement("div");
-      box.className = `approval ${ev.risk_tier >= 2 ? "tier2" : ""}`;
-      box.innerHTML = `
-        <div class="approval-head">
-          <strong>HITL Approval: ${esc(ev.tool_name)} (Tier ${ev.risk_tier})</strong>
-          <span class="countdown" style="font-size:0.8rem;color:var(--warn);">05:00</span>
         </div>
-        <textarea>${esc(JSON.stringify(ev.args, null, 2))}</textarea>
-        <div class="actions">
-          <button class="btn-danger" data-d="reject">Reject</button>
-          <button class="btn-ghost" data-d="modify">Edit & Approve</button>
-          <button class="btn-primary" data-d="approve">Approve</button>
-        </div>`;
-      const timerEl = box.querySelector(".countdown");
-      const timer = setInterval(() => {
-        const sec = Math.max(0, Math.floor((Date.parse(ev.expires_at) - Date.now()) / 1000));
-        timerEl.textContent = `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`;
-        if (sec <= 0) clearInterval(timer);
-      }, 1000);
-      box.querySelectorAll("button").forEach((b) => {
-        b.onclick = async () => {
-          const decision = b.dataset.d;
-          const payload = { decision };
-          if (decision === "modify") payload.modified_args = JSON.parse(box.querySelector("textarea").value);
-          await fetch(`/api/v1/approvals/${ev.approval_id}`, {
-            method: "POST",
-            headers: { ...authHeaders(), "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
-          });
-          clearInterval(timer);
-          box.remove();
-        };
-      });
-      chat.appendChild(box);
-      chat.scrollTop = chat.scrollHeight;
-    }
 
-    promptEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        document.getElementById("form").requestSubmit();
-      }
-    });
+        <div class="field">
+          <div class="field-label">
+            <span>Personal Access Token</span>
+            <span id="token-identity-badge" style="color:var(--text-faint);font-weight:500;">Not set</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <input id="settings-token-input" class="input mono" type="password" placeholder="Paste personal token…" autocomplete="off" />
+            <button type="button" id="settings-token-save" class="btn btn-secondary">Save</button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" id="settings-gen-token" class="btn btn-sm btn-primary">
+              <span data-icon="key" data-icon-cls="icon-sm"></span>
+              <span>Generate New Token</span>
+            </button>
+            <button type="button" id="settings-token-clear" class="btn btn-sm btn-ghost">Sign out</button>
+          </div>
+          <span style="font-size:0.72rem;color:var(--text-faint);line-height:1.45;">
+            Sessions stay private to your token. Use the same token on mobile and desktop to sync conversations.
+          </span>
+        </div>
 
-    stopBtn.onclick = () => {
-      const rid = taskRunId;
-      taskRunId = null;
-      if (abortCtrl) { abortCtrl.abort(); abortCtrl = null; }
-      stopBtn.classList.add("hidden");
-      sendBtn.disabled = false;
-      if (rid) {
-        fetch(`/api/v1/tasks/${rid}/cancel`, { method: "POST", headers: authHeaders() }).catch(() => {});
-      }
-    };
+        <div class="field">
+          <div class="field-label"><span>System Prompt Override</span><span style="color:var(--text-faint);font-weight:400;">Optional</span></div>
+          <textarea id="settings-sys-prompt" class="textarea" placeholder="Leave blank to use default LiteAgent agent instructions…"></textarea>
+        </div>
 
-    document.getElementById("form").onsubmit = async (e) => {
-      e.preventDefault();
-      const prompt = promptEl.value.trim();
-      if (!prompt) return;
-      if (chat.querySelector(".empty")) chat.innerHTML = "";
-      promptEl.value = "";
-      const u = document.createElement("div"); u.className = "msg user"; u.textContent = prompt; chat.appendChild(u);
-      const a = document.createElement("div"); a.className = "msg assistant"; a.textContent = "Thinking…"; chat.appendChild(a);
-      let text = "", lastTool = null, rafPending = false;
-      const flushTokenRender = () => {
-        rafPending = false;
-        const stick = isNearBottom();
-        a.innerHTML = md(text);
-        if (stick) scrollIfNearBottom(true);
-      };
-      const scheduleTokenRender = () => {
-        if (!rafPending) {
-          rafPending = true;
-          requestAnimationFrame(flushTokenRender);
-        }
-      };
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="field">
+            <div class="field-label"><span>Temperature</span><span id="temp-val" class="mono">0.2</span></div>
+            <input id="settings-temp" type="range" min="0" max="1.5" step="0.1" value="0.2" />
+          </div>
+          <div class="field">
+            <div class="field-label"><span>Max Tool Steps</span><span id="steps-val" class="mono">10</span></div>
+            <input id="settings-steps" type="range" min="1" max="10" step="1" value="10" />
+          </div>
+        </div>
 
-      abortCtrl = new AbortController();
-      stopBtn.classList.remove("hidden"); sendBtn.disabled = true;
-      scrollIfNearBottom(true);
-      try {
-        const resp = await fetch("/api/v1/chat/stream", {
-          method: "POST",
-          headers: { ...authHeaders(), "Content-Type": "application/json" },
-          signal: abortCtrl.signal,
-          body: JSON.stringify({ prompt, session_id: sessionId }),
-        });
-        if (!resp.ok) { a.textContent = `HTTP ${resp.status}: Check Bearer token.`; return; }
-        const reader = resp.body.getReader(), dec = new TextDecoder();
-        let buf = "", curEv = "message";
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n"); buf = lines.pop() || "";
-          for (const raw of lines) {
-            const line = raw.trimEnd();
-            if (line.startsWith("event:")) curEv = line.slice(6).trim();
-            else if (line.startsWith("data:")) {
-              const data = JSON.parse(line.slice(5).trim());
-              if (curEv === "status") { sessionId = data.session_id; taskRunId = data.task_run_id; }
-              else if (curEv === "token") { text += data.delta; scheduleTokenRender(); }
-              else if (curEv === "tool_start") {
-                lastTool = document.createElement("details"); lastTool.className = "tool";
-                lastTool.innerHTML = `<summary>Tool: ${esc(data.tool_name)} (Tier ${data.risk_tier})</summary><pre>${esc(JSON.stringify(data.args, null, 2))}</pre>`;
-                chat.appendChild(lastTool);
-                scrollIfNearBottom();
-              } else if (curEv === "approval_required") renderApproval(data);
-              else if (curEv === "tool_result" && lastTool) {
-                const p = document.createElement("pre"); p.textContent = data.output_preview; lastTool.appendChild(p);
-                scrollIfNearBottom();
-              } else if (curEv === "error") a.textContent = `Error: ${data.message}`;
-              else if (curEv === "done") { flushTokenRender(); loadSessions(); }
-            }
-          }
-        }
-        flushTokenRender();
-      } catch (err) {
-        if (err.name === "AbortError") a.innerHTML = md(text + "\n\n*(Stopped)*");
-      } finally {
-        stopBtn.classList.add("hidden"); sendBtn.disabled = false; taskRunId = null; abortCtrl = null;
-      }
-    };
+        <div id="settings-metrics-wrap" class="field hidden">
+          <div class="field-label"><span>Hub Telemetry (7d)</span><span id="metrics-rss" class="mono" style="color:var(--text-faint);"></span></div>
+          <div id="settings-metrics" class="kpi-mini-grid"></div>
+        </div>
 
-    renderEmpty();
-    promptFirstTimeUser();
-    checkHealth();
-    loadSessions();
-    setInterval(checkHealth, 15000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) checkHealth(); });
-  </script>
+        <div class="field">
+          <div class="field-label"><span>Keyboard Shortcuts</span></div>
+          <div class="shortcut-row"><span>Send message</span><span class="kbd-hint">Enter</span></div>
+          <div class="shortcut-row"><span>New line</span><span class="kbd-hint">Shift + Enter</span></div>
+          <div class="shortcut-row"><span>Search conversations</span><span class="kbd-hint">Ctrl / Cmd + K</span></div>
+          <div class="shortcut-row"><span>New chat</span><span class="kbd-hint">Ctrl / Cmd + Shift + O</span></div>
+          <div class="shortcut-row"><span>Close panel / modal</span><span class="kbd-hint">Esc</span></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="settings-done-btn" class="btn btn-primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Personal Token Modal -->
+  <div id="token-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="token-modal-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="token-modal-title">Your Personal LiteAgent Token</h2>
+        <button type="button" id="tok-x-btn" class="icon-btn" aria-label="Close" data-icon="x"></button>
+      </div>
+      <div class="modal-body">
+        <div class="warn-callout">
+          <strong>Save this token securely:</strong> Generating a new token creates a fresh private workspace. Only a one-way SHA-256 hash is stored, so this token cannot be recovered if lost. Previous chats under another token stay inaccessible unless you re-paste the old token.
+        </div>
+        <div class="field">
+          <div class="field-label"><span>Token (shown once)</span></div>
+          <textarea id="gen-token-val" class="textarea mono" readonly rows="2"></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="tok-copy-btn" class="btn btn-secondary">Copy Token</button>
+        <button type="button" id="tok-use-btn" class="btn btn-primary">Use &amp; Save</button>
+        <button type="button" id="tok-close-btn" class="btn btn-ghost">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  <script type="module" src="/js/app.js"></script>
 </body>
 </html>

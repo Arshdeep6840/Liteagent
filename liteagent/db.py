@@ -575,6 +575,43 @@ class Database:
             await conn.commit()
             return cursor.rowcount > 0
 
+    async def update_session(
+        self,
+        session_id: str,
+        *,
+        title: str | None = None,
+        active_model: str | None = None,
+        owner_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Update a session's title and/or active_model, scoped to owner_id when set."""
+        updates: list[str] = []
+        params: list[Any] = []
+        if title is not None:
+            updates.append("title = ?")
+            params.append(title)
+        if active_model is not None:
+            updates.append("active_model = ?")
+            params.append(active_model)
+        if not updates:
+            return await self.get_session(session_id, owner_id=owner_id)
+        now = utc_now_iso()
+        updates.append("updated_at = ?")
+        params.append(now)
+        where = "id = ?"
+        params.append(session_id)
+        if owner_id is not None:
+            where += " AND owner_id = ?"
+            params.append(owner_id)
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                f"UPDATE sessions SET {', '.join(updates)} WHERE {where};",
+                params,
+            )
+            await conn.commit()
+            if cursor.rowcount == 0:
+                return None
+        return await self.get_session(session_id, owner_id=owner_id)
+
     async def add_message(
         self,
         session_id: str,

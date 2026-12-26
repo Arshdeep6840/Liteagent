@@ -110,11 +110,18 @@ async def chat_stream(
         fast = await asyncio.to_thread(try_fast_action, body.prompt)
         if fast is not None:
             duration_ms = int((time.monotonic() - t0) * 1000)
+            state_payload = json.dumps({"route": "fast_action", "tool": fast.tool_name})
             task_run_id = await db.create_task_run(
                 session_id=session_id,
+                status="running",
+                state_json=state_payload,
+            )
+            await db.update_task_run(
+                task_run_id,
                 status="completed",
                 step_count=1,
-                state_json=json.dumps({"route": "fast_action", "tool": fast.tool_name}),
+                state_json=state_payload,
+                completed=True,
             )
             await db.log_tool_audit(
                 task_run_id=task_run_id,

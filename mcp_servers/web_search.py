@@ -45,18 +45,43 @@ def _validate_public_url(url: str) -> str:
     return url
 
 
+def _run_ddgs_search(query: str, limit: int) -> list[dict[str, object]]:
+    """Query DuckDuckGo/DDGS with backend fallback for reliability."""
+    last_err: Exception | None = None
+    for backend in ("auto", "html", "lite"):
+        try:
+            items = list(DDGS().text(query, max_results=limit, backend=backend))
+            if items:
+                return items
+        except Exception as exc:
+            last_err = exc
+    if last_err is not None:
+        raise last_err
+    return []
+
+
 @mcp.tool()
 async def search_web(query: str, max_results: int = 5) -> str:
-    """Search the web via DuckDuckGo without API keys (Tier 1)."""
+    """Search the EXTERNAL INTERNET via DuckDuckGo (no API key, Tier 1).
+
+    Use this for general web searches, tutorials, courses, latest AI news, current
+    prices, weather, reviews, websites, and any external/up-to-date information.
+    """
     limit = max(1, min(max_results, 10))
-    results = await asyncio.to_thread(lambda: list(DDGS().text(query, max_results=limit)))
+    try:
+        results = await asyncio.to_thread(_run_ddgs_search, query, limit)
+    except Exception as exc:
+        return wrap_untrusted_content(
+            "ddgs_search",
+            f"Web search unavailable or failed: {type(exc).__name__}: {exc}",
+        )
     lines: list[str] = []
     for idx, item in enumerate(results, start=1):
         title = str(item.get("title", "")).strip()
         href = str(item.get("href", "")).strip()
         body = str(item.get("body", "")).strip()
-        lines.append(f"{idx}. {title}\n   URL: {href}\n   {body}")
-    formatted = "\n".join(lines) if lines else "No results found."
+        lines.append(f"{idx}. [{title}]({href})\n   URL: {href}\n   Summary: {body}")
+    formatted = "\n".join(lines) if lines else "No web search results found for this query."
     return wrap_untrusted_content("ddgs_search", formatted)
 
 

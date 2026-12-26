@@ -12,6 +12,7 @@ from liteagent.schemas import (
     SessionCreate,
     SessionMessagesResponse,
     SessionResponse,
+    SessionUpdate,
     ToolTraceResponse,
 )
 from liteagent.security import AuthPrincipal, get_current_principal
@@ -79,6 +80,34 @@ async def list_session_messages(
         limit=limit,
         offset=offset,
     )
+
+
+@router.patch("/sessions/{session_id}", response_model=SessionResponse)
+async def update_session(
+    session_id: str,
+    body: SessionUpdate,
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> SessionResponse:
+    """Rename a caller-owned session or update its active model."""
+    title = body.title.strip() if body.title is not None else None
+    if body.title is not None and not title:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Session title cannot be empty.",
+        )
+    row = await request.app.state.db.update_session(
+        session_id,
+        title=title,
+        active_model=body.active_model,
+        owner_id=principal.user_id,
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Session '{session_id}' not found.",
+        )
+    return SessionResponse(**row)
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)

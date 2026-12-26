@@ -30,6 +30,7 @@ from liteagent.api import (
     jobs,
     memory,
     metrics,
+    models,
     rag,
     sessions,
     tokens,
@@ -187,6 +188,7 @@ app.include_router(voice.router)
 app.include_router(memory.router)
 app.include_router(jobs.router)
 app.include_router(metrics.router)
+app.include_router(models.router)
 app.include_router(control.router)
 app.include_router(admin.auth_router)
 app.include_router(admin.router)

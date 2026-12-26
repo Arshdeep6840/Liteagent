@@ -28,6 +28,13 @@ class SessionCreate(BaseModel):
     active_model: str | None = Field(default=None, max_length=120)
 
 
+class SessionUpdate(BaseModel):
+    """Update session metadata (rename or switch active model)."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    active_model: str | None = Field(default=None, min_length=1, max_length=120)
+
+
 class SessionResponse(BaseModel):
     """Session metadata response."""
 

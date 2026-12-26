@@ -37,6 +37,7 @@ from pydantic_ai.toolsets.abstract import AbstractToolset, ToolsetTool
 from pydantic_ai.usage import UsageLimits
 
 from liteagent.agent.event_bus import SessionEventBus
+from liteagent.agent.intent import IntentDecision, classify_intent
 from liteagent.agent.mcp_client import MCPClientManager
 from liteagent.config import Settings
 from liteagent.control.planner import AUTONOMOUS_SYSTEM_INSTRUCTIONS
@@ -108,8 +109,13 @@ class RuntimeDeps:
 class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
     """Exposes discovered MCP tools to Pydantic AI via the 3-tier HITL interceptor."""
 
-    def __init__(self, mcp_client: MCPClientManager) -> None:
+    def __init__(
+        self,
+        mcp_client: MCPClientManager,
+        allowed_tools: frozenset[str] | None = None,
+    ) -> None:
         self._mcp_client = mcp_client
+        self._allowed_tools = allowed_tools
 
     @property
     def id(self) -> str | None:
@@ -122,6 +128,8 @@ class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
         tools: dict[str, ToolsetTool[RuntimeDeps]] = {}
         for spec in self._mcp_client.list_tools():
             if not spec.available or not spec.enabled:
+                continue
+            if self._allowed_tools is not None and spec.name not in self._allowed_tools:
                 continue
             td = ToolDefinition(
                 name=spec.name,
@@ -232,6 +240,286 @@ class AgentRuntime:
         self._model_cache[model_name] = model
         return model
 
+    async def _finish_direct_reply(
+        self,
+        *,
+        task_run_id: str,
+        session_id: str,
+        model_name: str,
+        route: str,
+        reply: str,
+        step_count: int = 0,
+        status: str = "completed",
+        state_extra: dict[str, Any] | None = None,
+    ) -> AsyncIterator[ServerSentEvent]:
+        await self.db.add_message(
+            session_id=session_id,
+            role="assistant",
+            content=reply,
+            token_count=estimate_tokens(reply),
+        )
+        await self.db.update_task_run(
+            task_run_id,
+            status=status,
+            step_count=step_count,
+            state_json=json.dumps(state_extra or {"route": route}),
+            completed=True,
+        )
+        self._active_tokens.pop(task_run_id, None)
+        yield ServerSentEvent(
+            event="status",
+            data=SSEStatusEvent(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                stage="planning",
+                step=step_count,
+                model=model_name,
+                route=route,
+            ).model_dump(),
+        )
+        yield ServerSentEvent(
+            event="token",
+            data=SSETokenEvent(delta=reply).model_dump(),
+        )
+        yield ServerSentEvent(
+            event="done",
+            data=SSEDoneEvent(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                total_steps=step_count,
+                status=status,
+            ).model_dump(),
+        )
+
+    async def _stream_whatsapp_message_flow(
+        self,
+        *,
+        intent: IntentDecision,
+        task_run_id: str,
+        session_id: str,
+        model_name: str,
+        all_tools: Sequence[Any],
+        unattended: bool,
+    ) -> AsyncIterator[ServerSentEvent]:
+        """Execute WhatsApp contact resolution -> Tier 2 HITL send without LLM rewriting."""
+        resolve_ready = any(
+            t.name == "whatsapp_resolve_contact" and t.available and t.enabled for t in all_tools
+        )
+        send_ready = any(
+            t.name == "whatsapp_send_message" and t.available and t.enabled for t in all_tools
+        )
+        recipient = (intent.recipient or "").strip()
+        exact_msg = (intent.message_text or "").strip()
+
+        if not (resolve_ready and send_ready):
+            reply = (
+                "The WhatsApp integration (`whatsapp_bridge`) is currently unavailable or "
+                "disabled in LiteAgent. I did not send any message. Enable **whatsapp_bridge** "
+                "in the MCP panel and try again."
+            )
+            async for ev in self._finish_direct_reply(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                model_name=model_name,
+                route="message",
+                reply=reply,
+                state_extra={"intent": "message", "whatsapp_available": False},
+            ):
+                yield ev
+            return
+
+        if not exact_msg:
+            reply = (
+                f"What exact message would you like to send to **{recipient}** on WhatsApp?"
+            )
+            async for ev in self._finish_direct_reply(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                model_name=model_name,
+                route="message",
+                reply=reply,
+                state_extra={"intent": "message", "awaiting": "message_text"},
+            ):
+                yield ev
+            return
+
+        emitted: asyncio.Queue[ServerSentEvent] = asyncio.Queue()
+
+        async def _emit(ev: ServerSentEvent) -> None:
+            self.event_bus.publish(session_id, ev)
+            await emitted.put(ev)
+
+        yield ServerSentEvent(
+            event="status",
+            data=SSEStatusEvent(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                stage="calling_tool",
+                step=1,
+                model=model_name,
+                route="message",
+            ).model_dump(),
+        )
+
+        # Step 1: Tier 0 contact resolution (read-only).
+        res_out, res_err = await self.mcp_client.execute_with_policy(
+            tool_name="whatsapp_resolve_contact",
+            raw_args={"name": recipient},
+            task_run_id=task_run_id,
+            session_id=session_id,
+            step=1,
+            emit_event=_emit,
+            unattended=unattended,
+        )
+        while not emitted.empty():
+            yield emitted.get_nowait()
+
+        try:
+            lookup = (
+                json.loads(res_out)
+                if not res_err
+                else {"status": "unavailable", "reason": res_out}
+            )
+        except Exception:
+            lookup = {"status": "unavailable", "reason": res_out}
+
+        lstatus = lookup.get("status")
+        if lstatus == "ambiguous":
+            matches = lookup.get("matches") or []
+            lines = "\n".join(
+                f"- **{m.get('name')}** ({m.get('phone')}) — *{m.get('source', 'contacts')}*"
+                for m in matches
+            )
+            reply = (
+                f"Multiple contacts match **{recipient}**. Please specify which contact you "
+                f"want to message with:\n> {exact_msg}\n\n{lines}"
+            )
+            async for ev in self._finish_direct_reply(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                model_name=model_name,
+                route="message",
+                reply=reply,
+                step_count=1,
+                state_extra={"intent": "message", "status": "ambiguous"},
+            ):
+                yield ev
+            return
+
+        if lstatus != "resolved":
+            reason = lookup.get("reason") or f"Could not resolve contact '{recipient}'."
+            reply = (
+                f"Could not find or access a unique WhatsApp contact for **{recipient}**: "
+                f"{reason}\n\n"
+                f"Your exact message was preserved and **NOT** sent:\n> {exact_msg}\n\n"
+                "Provide the recipient's phone number (e.g. with country code) or add them "
+                "to `data/contacts.json` / connect your Android phone via ADB."
+            )
+            async for ev in self._finish_direct_reply(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                model_name=model_name,
+                route="message",
+                reply=reply,
+                step_count=1,
+                state_extra={"intent": "message", "status": lstatus},
+            ):
+                yield ev
+            return
+
+        contact = lookup["contact"]
+        # Step 2: Tier 2 HITL confirmation & dispatch with exact verbatim message.
+        # Stream approval_required events immediately while execute_with_policy waits.
+        send_task = asyncio.create_task(
+            self.mcp_client.execute_with_policy(
+                tool_name="whatsapp_send_message",
+                raw_args={
+                    "recipient": contact["name"],
+                    "phone": contact["phone"],
+                    "message": exact_msg,
+                },
+                task_run_id=task_run_id,
+                session_id=session_id,
+                step=2,
+                emit_event=_emit,
+                unattended=unattended,
+            )
+        )
+        while not send_task.done():
+            try:
+                ev = await asyncio.wait_for(emitted.get(), timeout=0.15)
+                yield ev
+            except TimeoutError:
+                continue
+        send_out, send_err = await send_task
+        while not emitted.empty():
+            yield emitted.get_nowait()
+
+        if send_err:
+            reply = (
+                f"WhatsApp message to **{contact['name']}** ({contact['phone']}) was **NOT** "
+                f"sent: {send_out}\n\nPreserved message:\n> {exact_msg}"
+            )
+            final_status = "failed"
+        else:
+            try:
+                result = json.loads(send_out)
+            except Exception:
+                result = {"status": "unknown", "raw": send_out}
+            rstatus = result.get("status")
+            if rstatus == "prepared_in_whatsapp":
+                reply = (
+                    f"**Opened WhatsApp on your connected Android device** for "
+                    f"**{contact['name']}** ({contact['phone']}) with your exact message "
+                    f"pre-filled:\n> {exact_msg}\n\n"
+                    "Tap **Send** in WhatsApp to complete delivery "
+                    "(not yet marked delivered)."
+                )
+                final_status = "completed"
+            elif rstatus == "prepared_in_whatsapp_web":
+                reply = (
+                    f"**Opened WhatsApp Web** for **{contact['name']}** ({contact['phone']}) "
+                    f"with your exact message pre-filled:\n> {exact_msg}\n\n"
+                    "Tap **Send** in WhatsApp Web to complete delivery "
+                    "(not yet marked delivered)."
+                )
+                final_status = "completed"
+            else:
+                reason = result.get("reason") or send_out
+                reply = (
+                    f"Message to **{contact['name']}** ({contact['phone']}) was **NOT** sent: "
+                    f"{reason}\n\nPreserved message:\n> {exact_msg}"
+                )
+                final_status = "failed"
+
+        await self.db.add_message(
+            session_id=session_id,
+            role="assistant",
+            content=reply,
+            token_count=estimate_tokens(reply),
+        )
+        await self.db.update_task_run(
+            task_run_id,
+            status=final_status,
+            step_count=2,
+            state_json=json.dumps({"intent": "message", "recipient": contact["name"]}),
+            completed=True,
+        )
+        self._active_tokens.pop(task_run_id, None)
+        yield ServerSentEvent(
+            event="token",
+            data=SSETokenEvent(delta=reply).model_dump(),
+        )
+        yield ServerSentEvent(
+            event="done",
+            data=SSEDoneEvent(
+                task_run_id=task_run_id,
+                session_id=session_id,
+                total_steps=2,
+                status=final_status,
+            ).model_dump(),
+        )
+
     async def stream_chat(
         self,
         *,
@@ -266,13 +554,119 @@ class AgentRuntime:
             mem_lines = "\n".join(f"- {m}" for m in memory_context[:5])
             mem_block = f"\nUser long-term context:\n{mem_lines}\n"
 
-        sys_text = (system_prompt or AUTONOMOUS_SYSTEM_INSTRUCTIONS) + mem_block
+        # Classify natural-language intent (with typo normalization) and scope exposed tools.
+        intent_decision = classify_intent(prompt) if not image_attachments else None
+        all_tools = self.mcp_client.list_tools()
+        web_search_ready = any(
+            t.name == "search_web" and t.available and t.enabled for t in all_tools
+        )
+        rag_ready = any(
+            t.name == "search_knowledge_base" and t.available and t.enabled for t in all_tools
+        )
+        _router_stages = {"default", "routing_disabled", "heuristic", "classifier", "fallback"}
+        effective_route = (
+            intent_decision.intent
+            if intent_decision is not None
+            and route_stage in _router_stages
+            and intent_decision.intent != "general"
+            else route_stage
+        )
+
+        # Deterministic messaging flow: preserve Roman Punjabi / Hinglish / Hindi verbatim,
+        # resolve recipient, pause on Tier 2 HITL confirmation, never fake delivery.
+        if intent_decision is not None and intent_decision.intent == "message":
+            async for ev in self._stream_whatsapp_message_flow(
+                intent=intent_decision,
+                task_run_id=task_run_id,
+                session_id=session_id,
+                model_name=model_name,
+                all_tools=all_tools,
+                unattended=unattended,
+            ):
+                yield ev
+            return
+
+        # If user explicitly asked for web search and web_search is unavailable, be honest.
+        if (
+            intent_decision is not None
+            and intent_decision.intent == "web_search"
+            and not web_search_ready
+            and all_tools
+        ):
+            msg = (
+                "Web search is currently unavailable or disabled in LiteAgent "
+                "(`web_search` MCP server is not enabled or unreachable). "
+                "I did not perform a web search and will not search local knowledge "
+                "instead. Enable **web_search** in the MCP panel and try again."
+            )
+            await self.db.add_message(
+                session_id=session_id,
+                role="assistant",
+                content=msg,
+                token_count=estimate_tokens(msg),
+            )
+            await self.db.update_task_run(
+                task_run_id,
+                status="completed",
+                step_count=0,
+                state_json=json.dumps({"intent": "web_search", "web_search_available": False}),
+                completed=True,
+            )
+            self._active_tokens.pop(task_run_id, None)
+            yield ServerSentEvent(
+                event="status",
+                data=SSEStatusEvent(
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    stage="planning",
+                    step=0,
+                    model=model_name,
+                    route="web_search",
+                ).model_dump(),
+            )
+            yield ServerSentEvent(
+                event="token",
+                data=SSETokenEvent(delta=msg).model_dump(),
+            )
+            yield ServerSentEvent(
+                event="done",
+                data=SSEDoneEvent(
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    total_steps=0,
+                    status="completed",
+                ).model_dump(),
+            )
+            return
+
+        routing_block = ""
+        if intent_decision is not None and intent_decision.routing_note:
+            routing_block = f"\n{intent_decision.routing_note}\n"
+            if intent_decision.intent == "both" and not web_search_ready:
+                routing_block += (
+                    "IMPORTANT: `search_web` is currently UNAVAILABLE/disabled. "
+                    "Explicitly tell the user that web search could not be performed, "
+                    "and only report results from local tools that actually ran.\n"
+                )
+            if intent_decision.intent in {"rag_search", "both"} and not rag_ready:
+                routing_block += (
+                    "IMPORTANT: `search_knowledge_base` is currently UNAVAILABLE/disabled. "
+                    "Explicitly tell the user if local knowledge search could not run.\n"
+                )
+
+        sys_text = (system_prompt or AUTONOMOUS_SYSTEM_INSTRUCTIONS) + mem_block + routing_block
         prior_history = prune_history_to_budget(
             history_rows[:-1] if history_rows else [],
             context_window=self.settings.context_window,
             prune_ratio=self.settings.context_prune_ratio,
         )
 
+        # Feed typo-normalized prompt when meaningful typos were corrected, while keeping DB raw.
+        effective_prompt = (
+            intent_decision.normalized_prompt
+            if intent_decision is not None and intent_decision.normalized_prompt
+            else prompt
+        )
         user_input: str | list[Any]
         if image_attachments:
             user_input = [
@@ -280,13 +674,21 @@ class AgentRuntime:
                 *[BinaryContent(data=data, media_type=mime) for data, mime in image_attachments],
             ]
         else:
-            user_input = prompt
+            user_input = effective_prompt
 
         # Fast path: skip attaching 40+ MCP tool schemas on trivial greetings/acks.
         skip_tools = not image_attachments and is_trivial_greeting(prompt)
+        allowed_tools = (
+            intent_decision.allowed_tools if intent_decision is not None else None
+        )
+        # Only restrict to allowed_tools when the MCP server actually has matching tools.
+        if allowed_tools is not None and not any(
+            t.name in allowed_tools and t.available and t.enabled for t in all_tools
+        ):
+            allowed_tools = None
         toolset = (
-            _MCPPolicyToolset(self.mcp_client)
-            if (not skip_tools and self.mcp_client.list_tools())
+            _MCPPolicyToolset(self.mcp_client, allowed_tools=allowed_tools)
+            if (not skip_tools and all_tools)
             else None
         )
         agent: Agent[RuntimeDeps, str] = Agent(
@@ -314,6 +716,11 @@ class AgentRuntime:
         run_error: tuple[str, str] | None = None
         cancelled = False
 
+        model_settings: dict[str, Any] = {"temperature": temperature}
+        if self.settings.disable_thinking and "qwen3" in model_name.lower():
+            model_settings["extra_body"] = {"think": False}
+            model_settings["openai_reasoning_effort"] = "none"
+
         async def _run_agent_stream() -> None:
             nonlocal cancelled, first_token_ms
             async with agent.run_stream_events(
@@ -323,7 +730,7 @@ class AgentRuntime:
                 usage_limits=UsageLimits(request_limit=max_steps),
                 cancellation_token=cancel_token,
                 timeout=self.settings.task_timeout_seconds,
-                model_settings={"temperature": temperature},
+                model_settings=model_settings,
             ) as events:
                 async for ev in events:
                     if await is_disconnected():
@@ -360,7 +767,7 @@ class AgentRuntime:
                             stage="planning",
                             step=0,
                             model=model_name,
-                            route=route_stage,
+                            route=effective_route,
                         ).model_dump(),
                     )
                 )
@@ -477,7 +884,7 @@ class AgentRuntime:
         await self.db.record_run_metric(
             task_run_id=task_run_id,
             model=model_name,
-            route_stage=route_stage,
+            route_stage=effective_route,
             ttft_ms=first_token_ms,
             total_ms=total_ms,
             step_count=step_counter[0],

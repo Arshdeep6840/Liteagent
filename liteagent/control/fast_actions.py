@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import webbrowser
 from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import quote_plus
 
 import psutil
 
+from liteagent.agent.intent import normalize_user_text
 from liteagent.control.permissions import is_emergency_stopped
 
 # Known web apps opened in the default PC browser when no native app is installed.
@@ -34,6 +40,31 @@ WEB_APP_URLS: dict[str, str] = {
     "docs": "https://docs.google.com",
 }
 
+_DESKTOP_APPS_WIN: dict[str, list[str]] = {
+    "chrome": ["cmd", "/c", "start", "", "chrome"],
+    "google chrome": ["cmd", "/c", "start", "", "chrome"],
+    "edge": ["cmd", "/c", "start", "", "msedge"],
+    "notepad": ["notepad.exe"],
+    "calc": ["calc.exe"],
+    "calculator": ["calc.exe"],
+    "explorer": ["explorer.exe"],
+    "file explorer": ["explorer.exe"],
+    "vscode": ["code"],
+    "vs code": ["code"],
+    "code": ["code"],
+    "terminal": ["wt.exe"],
+}
+
+_SEARCH_YT_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:search\s+youtube\s+for|youtube\s+search|play\s+(.+?)\s+on\s+youtube)"
+    r"(?:\s+(.+?))?(?:\s+on\s+(?:my\s+)?pc)?[.!? ]*$",
+    re.IGNORECASE,
+)
+_SEARCH_GOOGLE_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:search\s+google\s+for|google\s+search|google)\s+(.+?)"
+    r"(?:\s+on\s+(?:my\s+)?pc)?[.!? ]*$",
+    re.IGNORECASE,
+)
 _OPEN_RE = re.compile(
     r"^\s*(?:please\s+|can you\s+|could you\s+)?(?:open|launch|start)\s+"
     r"(?:the\s+)?(.+?)(?:\s+(?:on|in)\s+(?:my\s+|the\s+)?(?:pc|computer|laptop|browser|chrome))?"
@@ -41,15 +72,20 @@ _OPEN_RE = re.compile(
     re.IGNORECASE,
 )
 _STATUS_RE = re.compile(
-    r"^\s*(?:please\s+)?(?:get|check|show)?\s*(?:my\s+)?(?:pc\s+|system\s+)?"
+    r"^\s*(?:please\s+)?(?:get|check|show)?\s*(?:(?:my|the|pc|system|computer)\s+)*"
     r"(?:status|cpu|ram|memory|disk(?:\s+space)?|battery)(?:\s+(?:and|&|,)\s*"
     r"(?:cpu|ram|memory|disk(?:\s+space)?|battery|free\s+disk\s+space))*"
-    r"[.!? ]*$",
+    r"(?:\s*\([^)]{0,60}\))?[.!? ]*$",
     re.IGNORECASE,
 )
 _WINDOWS_RE = re.compile(
     r"^\s*(?:please\s+)?(?:list|show|get)?\s*(?:all\s+)?(?:open\s+)?(?:desktop\s+)?windows?"
     r"[.!? ]*$",
+    re.IGNORECASE,
+)
+_FILES_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:list|show)\s+(?:my\s+|the\s+)?(?:workspace\s+)?files?"
+    r"(?:\s+in\s+(?:my\s+|the\s+)?workspace)?[.!? ]*$",
     re.IGNORECASE,
 )
 
@@ -90,11 +126,41 @@ def try_fast_action(prompt: str) -> FastActionResult | None:
     if is_emergency_stopped():
         return None
 
-    text = prompt.strip()
-    if not text or len(text) > 120:
+    text = normalize_user_text(prompt.strip())
+    if not text or len(text) > 140:
         return None
 
-    # 1. "open youtube" / "open github on pc" / "open https://..."
+    # 1. "search youtube for lofi" / "play lofi on youtube"
+    m_yt = _SEARCH_YT_RE.match(text)
+    if m_yt:
+        query = (m_yt.group(1) or m_yt.group(2) or "").strip()
+        if query:
+            url = f"https://www.youtube.com/results?search_query={quote_plus(query)}"
+            open_url_in_browser(url)
+            return FastActionResult(
+                tool_name="launch_application",
+                risk_tier=1,
+                args={"query": query, "url": url},
+                output_preview=f"Opened YouTube search: {url}",
+                reply=f"Searching YouTube for **{query}** in your PC browser: {url}",
+            )
+
+    # 2. "search google for ..."
+    m_gg = _SEARCH_GOOGLE_RE.match(text)
+    if m_gg:
+        query = m_gg.group(1).strip()
+        if query:
+            url = f"https://www.google.com/search?q={quote_plus(query)}"
+            open_url_in_browser(url)
+            return FastActionResult(
+                tool_name="launch_application",
+                risk_tier=1,
+                args={"query": query, "url": url},
+                output_preview=f"Opened Google search: {url}",
+                reply=f"Searching Google for **{query}** in your PC browser: {url}",
+            )
+
+    # 3. "open youtube" / "open chrome" / "open notepad" / "open https://..."
     m_open = _OPEN_RE.match(text)
     if m_open:
         target = m_open.group(1).strip().strip("'\"")
@@ -113,8 +179,26 @@ def try_fast_action(prompt: str) -> FastActionResult | None:
                 output_preview=f"Opened {url} in default browser.",
                 reply=msg,
             )
+        tkey = target.lower()
+        if os.name == "nt" and tkey in _DESKTOP_APPS_WIN:
+            cmd = _DESKTOP_APPS_WIN[tkey]
+            if shutil.which(cmd[0]) or cmd[0] == "cmd":
+                subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    shell=False,
+                )
+                return FastActionResult(
+                    tool_name="launch_application",
+                    risk_tier=1,
+                    args={"name": target},
+                    output_preview=f"Launched {target}.",
+                    reply=f"Opened **{target}** on your PC.",
+                )
 
-    # 2. "pc status" / "check cpu ram" / "system status"
+    # 4. "pc status" / "check cpu ram" / "system status"
     if _STATUS_RE.match(text):
         vm = psutil.virtual_memory()
         disk = psutil.disk_usage(".")
@@ -142,7 +226,7 @@ def try_fast_action(prompt: str) -> FastActionResult | None:
             reply=reply,
         )
 
-    # 3. "list open windows"
+    # 5. "list open windows"
     if _WINDOWS_RE.match(text):
         try:
             import pygetwindow as gw
@@ -166,5 +250,24 @@ def try_fast_action(prompt: str) -> FastActionResult | None:
             )
         except Exception:
             return None
+
+    # 6. "list workspace files"
+    if _FILES_RE.match(text):
+        ws = Path(os.environ.get("LITEAGENT_WORKSPACE_ROOT", "workspace")).resolve()
+        if ws.is_dir():
+            entries = sorted(ws.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))[:50]
+            lines = [f"- `{'dir ' if e.is_dir() else 'file'}` {e.name}" for e in entries]
+            reply = (
+                "**Workspace Files**\n" + "\n".join(lines)
+                if lines
+                else "Workspace directory is empty."
+            )
+            return FastActionResult(
+                tool_name="list_files",
+                risk_tier=0,
+                args={"path": "."},
+                output_preview=f"{len(entries)} entries in workspace",
+                reply=reply,
+            )
 
     return None

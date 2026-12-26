@@ -1,0 +1,164 @@
+// Centralized LiteAgent Hub API client with ngrok header & clean errors.
+
+function baseHeaders(token = "", extra = {}) {
+  const h = { ...extra };
+  if (token) h.Authorization = `Bearer ${token}`;
+  if (typeof location !== "undefined" && location.hostname.includes("ngrok")) {
+    h["ngrok-skip-browser-warning"] = "true";
+  }
+  return h;
+}
+
+async function parseError(resp) {
+  let detail = `HTTP ${resp.status}`;
+  try {
+    const data = await resp.json();
+    if (data && data.detail) {
+      detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+    }
+  } catch {
+    // non-JSON response
+  }
+  const err = new Error(detail);
+  err.status = resp.status;
+  return err;
+}
+
+async function request(path, { method = "GET", token = "", body = undefined, signal = undefined } = {}) {
+  const headers = baseHeaders(token, body !== undefined ? { "Content-Type": "application/json" } : {});
+  const resp = await fetch(path, {
+    method,
+    headers,
+    signal,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!resp.ok) throw await parseError(resp);
+  if (resp.status === 204) return null;
+  const ct = resp.headers.get("content-type") || "";
+  return ct.includes("application/json") ? resp.json() : resp.text();
+}
+
+export const api = {
+  headers: baseHeaders,
+
+  health: () => request("/api/v1/health"),
+
+  generateToken: (label = "web-user") =>
+    request("/api/v1/tokens/generate", { method: "POST", body: { label } }),
+
+  tokenIdentity: (token) => request("/api/v1/tokens/me", { token }),
+
+  listModels: (token) => request("/api/v1/models", { token }),
+
+  listTools: (token) => request("/api/v1/tools", { token }),
+
+  toggleServer: (token, serverName, enabled) =>
+    request("/api/v1/tools", {
+      method: "PATCH",
+      token,
+      body: { server_name: serverName, enabled },
+    }),
+
+  toggleTool: (token, toolName, enabled) =>
+    request("/api/v1/tools", {
+      method: "PATCH",
+      token,
+      body: { name: toolName, enabled },
+    }),
+
+  listSessions: (token, limit = 100) =>
+    request(`/api/v1/sessions?limit=${limit}`, { token }),
+
+  createSession: (token, { title = "New Chat", active_model = null } = {}) =>
+    request("/api/v1/sessions", {
+      method: "POST",
+      token,
+      body: { title, ...(active_model ? { active_model } : {}) },
+    }),
+
+  getSessionMessages: (token, sessionId, limit = 200) =>
+    request(`/api/v1/sessions/${encodeURIComponent(sessionId)}/messages?limit=${limit}`, { token }),
+
+  updateSession: (token, sessionId, payload) =>
+    request(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "PATCH",
+      token,
+      body: payload,
+    }),
+
+  deleteSession: (token, sessionId) =>
+    request(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "DELETE",
+      token,
+    }),
+
+  decideApproval: (token, approvalId, decision) =>
+    request(`/api/v1/approvals/${encodeURIComponent(approvalId)}`, {
+      method: "POST",
+      token,
+      body: { decision },
+    }),
+
+  cancelTask: (token, taskRunId) =>
+    request(`/api/v1/tasks/${encodeURIComponent(taskRunId)}/cancel`, {
+      method: "POST",
+      token,
+    }),
+
+  controlStatus: (token) => request("/api/v1/control/status", { token }),
+
+  listDevices: (token) => request("/api/v1/devices", { token }),
+
+  listAudit: (token, limit = 25) => request(`/api/v1/audit?limit=${limit}`, { token }),
+
+  emergencyStop: (token) =>
+    request("/api/v1/tasks/emergency-stop", { method: "POST", token }),
+
+  resetEmergencyStop: (token) =>
+    request("/api/v1/tasks/emergency-stop/reset", { method: "POST", token }),
+
+  metrics: (token) => request("/api/v1/metrics", { token }),
+
+  async streamChat(token, payload, { signal, onEvent }) {
+    const resp = await fetch("/api/v1/chat/stream", {
+      method: "POST",
+      headers: baseHeaders(token, { "Content-Type": "application/json" }),
+      signal,
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) throw await parseError(resp);
+    if (!resp.body) throw new Error("Streaming response body unavailable.");
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let currentEvent = "message";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const raw of lines) {
+        const line = raw.trimEnd();
+        if (!line) {
+          currentEvent = "message";
+          continue;
+        }
+        if (line.startsWith("event:")) {
+          currentEvent = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          const rawData = line.slice(5).trim();
+          if (!rawData) continue;
+          try {
+            onEvent(currentEvent, JSON.parse(rawData));
+          } catch {
+            // ignore malformed frame
+          }
+        }
+      }
+    }
+  },
+};

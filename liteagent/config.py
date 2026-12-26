@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     memory_dedup_threshold: float = Field(default=0.88, ge=0.5, le=0.999)
     memory_max_inject: int = Field(default=5, ge=1, le=20)
     routing_enabled: bool = Field(default=False)
+    disable_thinking: bool = Field(default=True)
     router_timeout_seconds: float = Field(default=2.0, ge=0.1, le=10.0)
     ntfy_url: str | None = Field(default=None)
     rag_chunk_size_chars: int = Field(default=2400, ge=200, le=12000)
