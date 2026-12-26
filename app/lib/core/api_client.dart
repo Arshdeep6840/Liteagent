@@ -495,6 +495,45 @@ class LiteAgentApiClient {
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
 
+  /// Resolve a relative profile avatar path against the active Hub base URL.
+  String resolvePublicUrl(String pathOrUrl) {
+    final trimmed = pathOrUrl.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+    if (trimmed.startsWith('/')) return '$_cleanBase$trimmed';
+    return '$_cleanBase/$trimmed';
+  }
+
+  /// Headers for public image/SSE fetches (includes ngrok bypass when applicable).
+  Map<String, String> get publicHeaders => {
+        if (_cleanBase.contains('ngrok')) 'ngrok-skip-browser-warning': 'true',
+      };
+
+  /// Fetch public Developer Profile / My Identity (only configured fields).
+  Future<Map<String, dynamic>> fetchDeveloperProfile({String? etag}) async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/profile'),
+      headers: {
+        ...publicHeaders,
+        if (etag != null && etag.isNotEmpty) 'If-None-Match': '"$etag"',
+      },
+    );
+    if (resp.statusCode == 304) return const {'_not_modified': true};
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  /// Subscribe to live Developer Profile SSE updates across mobile & desktop.
+  Stream<SseEvent> streamProfileEvents() async* {
+    final req = http.Request('GET', Uri.parse('$_cleanBase/api/v1/profile/events'));
+    req.headers.addAll({...publicHeaders, 'Accept': 'text/event-stream'});
+    final streamed = await _client.send(req);
+    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+      throw Exception('HTTP ${streamed.statusCode} on /api/v1/profile/events');
+    }
+    yield* _parseSse(streamed.stream);
+  }
+
   Stream<SseEvent> _parseSse(Stream<List<int>> byteStream) async* {
     String currentEvent = 'message';
     await for (final line in byteStream.transform(utf8.decoder).transform(const LineSplitter())) {

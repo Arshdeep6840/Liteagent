@@ -7,7 +7,7 @@ import html
 import ipaddress
 import re
 import socket
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 import httpx
@@ -81,7 +81,7 @@ def _parse_pub_datetime(raw_date: str, local_tz: timezone | datetime) -> datetim
         return None
     tzinfo = local_tz if isinstance(local_tz, timezone) else local_tz.tzinfo
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.astimezone(tzinfo) if tzinfo is not None else dt
 
 

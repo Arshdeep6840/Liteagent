@@ -18,6 +18,7 @@ import '../history/history_screen.dart';
 import '../offline/connectivity.dart';
 import '../offline/local_llm.dart';
 import '../offline/task_queue.dart';
+import '../profile/developer_profile.dart';
 import '../settings/settings_sheet.dart';
 import '../tools/tools_hub_screen.dart';
 
@@ -55,6 +56,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   late final HubConnectivityWatcher _watcher;
   late final OfflineTaskQueue _taskQueue;
+  late final DeveloperProfileController _profileCtrl;
   StreamSubscription<SseEvent>? _chatSub;
   StreamSubscription<SseEvent>? _eventsSub;
   StreamSubscription<String>? _localSub;
@@ -86,11 +88,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _taskQueue = widget.taskQueue ?? OfflineTaskQueue();
+    _profileCtrl = DeveloperProfileController(apiClient: widget.apiClient)..start();
     _watcher = widget.connectivityWatcher ??
         HubConnectivityWatcher(
           apiClient: widget.apiClient,
           onReconnect: () async {
             await _bootstrap();
+            await _profileCtrl.refresh();
             await _taskQueue.flushAll(widget.apiClient);
             if (_sessionId != null) await _selectSession(_sessionId!);
           },
@@ -122,6 +126,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _watcher.start();
+      _profileCtrl.refresh();
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
       _watcher.pause();
     }
@@ -505,6 +510,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _localSub?.cancel();
     _shareSub?.cancel();
     _watcher.removeListener(_onConnectivityChanged);
+    _profileCtrl.dispose();
     if (widget.connectivityWatcher == null) _watcher.dispose();
     if (widget.taskQueue == null) _taskQueue.close();
     _promptCtrl.dispose();
@@ -751,6 +757,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ],
         ),
         actions: [
+          ListenableBuilder(
+            listenable: _profileCtrl,
+            builder: (ctx, _) {
+              final p = _profileCtrl.profile;
+              if (!p.shouldDisplay) return const SizedBox.shrink();
+              return IconButton(
+                tooltip: p.displayName.isNotEmpty ? p.displayName : 'My Profile',
+                onPressed: () => showDeveloperProfileSheet(ctx, controller: _profileCtrl),
+                icon: DeveloperProfileAvatar(
+                  profile: p,
+                  apiClient: widget.apiClient,
+                  size: 28,
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'New chat',
             icon: const Icon(Icons.add_comment_outlined),
@@ -917,6 +939,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         configStore: widget.configStore,
         routePreference: _routePreference,
         themeController: widget.themeController,
+        profileController: _profileCtrl,
         onRouteChanged: (val) => setState(() => _routePreference = val),
         onSaved: _bootstrap,
       ),

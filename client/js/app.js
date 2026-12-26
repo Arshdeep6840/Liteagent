@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { icon } from "./icons.js";
 import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { createPermissionsPanel } from "./permissions.js";
+import { createDeveloperProfileWidget } from "./profile.js";
 
 const STORAGE = {
   token: "liteagent_token",
@@ -1746,6 +1747,7 @@ function bindEvents() {
       closeControlDrawer();
       closeSettings();
       closeTokenModal();
+      profileWidget?.close();
       closeMobileSidebar();
     }
   });
@@ -1764,6 +1766,8 @@ function startNewChat() {
   els.prompt.focus();
 }
 
+let profileWidget = null;
+
 // ==================== BOOT ====================
 async function boot() {
   hydrateIcons();
@@ -1772,6 +1776,12 @@ async function boot() {
   bindEvents();
   updateModelDisplay();
   renderWelcome();
+  profileWidget = createDeveloperProfileWidget({
+    buttonEl: $("profile-btn"),
+    modalEl: $("profile-modal"),
+    bodyEl: $("profile-modal-body"),
+    closeBtn: $("profile-close-btn"),
+  });
 
   await Promise.all([checkHealth(), refreshIdentity()]);
   await refreshSessions();

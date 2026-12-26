@@ -12,6 +12,7 @@ import '../device_control/device_control_screen.dart';
 import '../memory/memory_screen.dart';
 import '../offline/model_manager.dart';
 import '../permissions/permissions_screen.dart';
+import '../profile/developer_profile.dart';
 
 class SettingsSheet extends StatefulWidget {
   final LiteAgentApiClient apiClient;
@@ -19,6 +20,7 @@ class SettingsSheet extends StatefulWidget {
   final String routePreference;
   final ValueChanged<String>? onRouteChanged;
   final ThemeController? themeController;
+  final DeveloperProfileController? profileController;
   final VoidCallback onSaved;
 
   const SettingsSheet({
@@ -28,6 +30,7 @@ class SettingsSheet extends StatefulWidget {
     this.routePreference = 'auto',
     this.onRouteChanged,
     this.themeController,
+    this.profileController,
     required this.onSaved,
   });
 
@@ -184,6 +187,42 @@ class _SettingsSheetState extends State<SettingsSheet> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (widget.profileController != null)
+            ListenableBuilder(
+              listenable: widget.profileController!,
+              builder: (context, _) {
+                final p = widget.profileController!.profile;
+                if (!p.shouldDisplay) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Card(
+                    child: ListTile(
+                      leading: DeveloperProfileAvatar(
+                        profile: p,
+                        apiClient: widget.apiClient,
+                        size: 40,
+                      ),
+                      title: Text(
+                        p.displayName.isNotEmpty ? p.displayName : 'My Profile',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: p.professionalTitle.isNotEmpty
+                          ? Text(
+                              p.professionalTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : const Text('Developer Profile'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => showDeveloperProfileSheet(
+                        context,
+                        controller: widget.profileController!,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
           Chip(
             avatar: Icon(
               isOnline ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,

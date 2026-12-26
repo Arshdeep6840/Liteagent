@@ -50,6 +50,8 @@
         <div id="sessions-scroll" class="sessions-scroll" role="navigation" aria-label="Recent conversations"></div>
 
         <div class="sidebar-footer">
+          <button type="button" id="profile-btn" class="sidebar-footer-btn dev-profile-trigger hidden" title="Developer Profile">
+          </button>
           <div class="sidebar-footer-row">
             <button type="button" id="settings-btn" class="sidebar-footer-btn">
               <span data-icon="settings"></span>
@@ -287,6 +289,17 @@
         <button type="button" id="tok-use-btn" class="btn btn-primary">Use &amp; Save</button>
         <button type="button" id="tok-close-btn" class="btn btn-ghost">Close</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Developer Profile Modal -->
+  <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal dev-profile-modal">
+      <div class="modal-head">
+        <h2 id="profile-modal-title">Developer Profile</h2>
+        <button type="button" id="profile-close-btn" class="icon-btn" aria-label="Close" data-icon="x"></button>
+      </div>
+      <div id="profile-modal-body" class="modal-body"></div>
     </div>
   </div>
 

@@ -43,6 +43,8 @@ export const api = {
 
   health: () => request("/api/v1/health"),
 
+  getProfile: () => request("/api/v1/profile"),
+
   generateToken: (label = "web-user") =>
     request("/api/v1/tokens/generate", { method: "POST", body: { label } }),
 

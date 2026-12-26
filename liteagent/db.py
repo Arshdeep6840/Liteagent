@@ -449,6 +449,32 @@ async def _migrate_v5_permissions(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_v6_developer_profile(conn: aiosqlite.Connection) -> None:
+    """Add centralized developer_profile singleton table for global identity settings."""
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS developer_profile (
+            id TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL DEFAULT '',
+            avatar_filename TEXT NOT NULL DEFAULT '',
+            professional_title TEXT NOT NULL DEFAULT '',
+            bio TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            phone TEXT NOT NULL DEFAULT '',
+            location TEXT NOT NULL DEFAULT '',
+            portfolio_url TEXT NOT NULL DEFAULT '',
+            website_url TEXT NOT NULL DEFAULT '',
+            linkedin_url TEXT NOT NULL DEFAULT '',
+            github_url TEXT NOT NULL DEFAULT '',
+            instagram TEXT NOT NULL DEFAULT '',
+            social_links_json TEXT NOT NULL DEFAULT '[]',
+            is_visible INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+
+
 MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
 MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (1, _migrate_v1_baseline),
@@ -456,6 +482,7 @@ MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (3, _migrate_v3_admin),
     (4, _migrate_v4_user_tokens),
     (5, _migrate_v5_permissions),
+    (6, _migrate_v6_developer_profile),
 ]
 
 
@@ -2898,3 +2925,75 @@ class Database:
                 )
             ).fetchall()
             return {str(r[0]): str(r[1]) for r in rows if r[1]}
+
+    # --- Global Developer Profile / My Identity (v6) ---
+
+    async def get_developer_profile_row(self, profile_id: str = "default") -> dict[str, Any] | None:
+        """Fetch raw persisted developer_profile row if configured."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM developer_profile WHERE id = ?;",
+                    (profile_id,),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def upsert_developer_profile(
+        self,
+        data: dict[str, Any],
+        profile_id: str = "default",
+    ) -> dict[str, Any]:
+        """Insert or update the centralized developer profile row."""
+        now = utc_now_iso()
+        social_json = json.dumps(data.get("social_links") or [], ensure_ascii=False)
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO developer_profile (
+                    id, display_name, avatar_filename, professional_title, bio,
+                    email, phone, location, portfolio_url, website_url,
+                    linkedin_url, github_url, instagram, social_links_json,
+                    is_visible, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    display_name = excluded.display_name,
+                    avatar_filename = excluded.avatar_filename,
+                    professional_title = excluded.professional_title,
+                    bio = excluded.bio,
+                    email = excluded.email,
+                    phone = excluded.phone,
+                    location = excluded.location,
+                    portfolio_url = excluded.portfolio_url,
+                    website_url = excluded.website_url,
+                    linkedin_url = excluded.linkedin_url,
+                    github_url = excluded.github_url,
+                    instagram = excluded.instagram,
+                    social_links_json = excluded.social_links_json,
+                    is_visible = excluded.is_visible,
+                    updated_at = excluded.updated_at;
+                """,
+                (
+                    profile_id,
+                    str(data.get("display_name", "")),
+                    str(data.get("avatar_filename", "")),
+                    str(data.get("professional_title", "")),
+                    str(data.get("bio", "")),
+                    str(data.get("email", "")),
+                    str(data.get("phone", "")),
+                    str(data.get("location", "")),
+                    str(data.get("portfolio_url", "")),
+                    str(data.get("website_url", "")),
+                    str(data.get("linkedin_url", "")),
+                    str(data.get("github_url", "")),
+                    str(data.get("instagram", "")),
+                    social_json,
+                    1 if data.get("is_visible", True) else 0,
+                    now,
+                ),
+            )
+            await conn.commit()
+        saved = await self.get_developer_profile_row(profile_id)
+        assert saved is not None
+        return saved

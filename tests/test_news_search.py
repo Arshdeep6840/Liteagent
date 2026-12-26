@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -109,7 +109,7 @@ def test_search_news_categorized_under_web_search_tools() -> None:
 
 
 async def test_search_news_filters_homepages_dedupes_and_orders_today_first() -> None:
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     today_iso = now_utc.isoformat()
     old_iso = (now_utc - timedelta(days=3)).isoformat()
 

@@ -104,7 +104,7 @@
       ["providers", "API Providers"], ["agents", "Agents"], ["mcp", "MCP & Tools"],
       ["analytics", "Usage & Analytics"], ["performance", "Performance"],
       ["health", "System Health"], ["security", "Security"],
-      ["config", "Configuration"], ["audit", "Audit Logs"],
+      ["config", "Configuration"], ["profile", "Developer Profile"], ["audit", "Audit Logs"],
     ];
     let current = "overview";
     let token = localStorage.getItem("liteagent_admin_token") || "";
@@ -603,6 +603,270 @@
               <div style="font-weight:700;margin-bottom:8px;">Allowed Filesystem Roots</div>
               ${(d.allowed_roots || []).map(p => `<div class="mono" style="padding:6px 10px;background:var(--elev);border-radius:8px;margin-bottom:6px;">${esc(p)}</div>`).join("")}
             </div>`;
+        } else if (sec === "profile") {
+          const d = await api("/api/v1/admin/profile");
+          const platforms = [
+            ["twitter", "X / Twitter"],
+            ["instagram", "Instagram"],
+            ["youtube", "YouTube"],
+            ["medium", "Medium"],
+            ["huggingface", "Hugging Face"],
+            ["website", "Website"],
+            ["other", "Custom"],
+          ];
+          const linksState = Array.isArray(d.social_links) ? d.social_links.map(l => ({ ...l })) : [];
+          let currentAvatarUrl = d.avatar_url || "";
+          const normUrl = (u) => /^https?:\/\//i.test(String(u || "").trim()) ? String(u).trim() : "";
+          const igHref = (val) => {
+            const v = String(val || "").trim();
+            if (!v) return "";
+            if (/^https?:\/\//i.test(v)) return normUrl(v);
+            const h = v.replace(/^@+/, "");
+            return /^[A-Za-z0-9._]{1,30}$/.test(h) ? `https://www.instagram.com/${h}/` : "";
+          };
+          const renderLinkRows = () => linksState.map((l, idx) => `
+            <div class="row" data-link-row="${idx}" style="margin-bottom:8px;">
+              <select data-lfield="platform" data-idx="${idx}" style="width:140px;">
+                ${platforms.map(([v, lbl]) => `<option value="${v}" ${l.platform === v ? "selected" : ""}>${esc(lbl)}</option>`).join("")}
+              </select>
+              <input data-lfield="label" data-idx="${idx}" placeholder="Label (optional)" value="${esc(l.label || "")}" style="width:140px;" />
+              <input data-lfield="url" data-idx="${idx}" placeholder="https://... or @handle" value="${esc(l.url || "")}" style="flex:1;min-width:180px;" />
+              <button type="button" class="btn btn-danger" data-del-link="${idx}" title="Remove link">Remove</button>
+            </div>`).join("") || `<p style="color:var(--muted);font-size:0.82rem;margin:4px 0 8px;">No additional social links added.</p>`;
+
+          contentEl.innerHTML = `
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start;">
+              <div class="card">
+                <div class="row" style="justify-content:space-between;margin-bottom:14px;">
+                  <div>
+                    <div style="font-weight:700;font-size:1rem;">Developer Profile / My Identity</div>
+                    <div style="font-size:0.8rem;color:var(--muted);">Synced live across Web, Mobile, and Desktop. Unset fields stay hidden on the user side.</div>
+                  </div>
+                  <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:600;cursor:pointer;">
+                    <input type="checkbox" id="pf-visible" ${d.is_visible ? "checked" : ""} />
+                    <span>Visible to Users</span>
+                  </label>
+                </div>
+
+                <div class="row" style="margin-bottom:14px;padding:12px;background:var(--elev);border-radius:12px;border:1px solid var(--border);">
+                  <div id="pf-avatar-thumb" style="width:58px;height:58px;border-radius:50%;overflow:hidden;background:var(--surface);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1.1rem;flex-shrink:0;"></div>
+                  <div style="flex:1;min-width:160px;">
+                    <div style="font-weight:600;font-size:0.86rem;">Profile Photo</div>
+                    <div style="font-size:0.75rem;color:var(--muted);margin-bottom:6px;">PNG, JPEG, or WebP · Max 2 MB</div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <input type="file" id="pf-avatar-file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+                      <button type="button" id="pf-avatar-upload-btn" class="btn">Upload Photo</button>
+                      <button type="button" id="pf-avatar-del-btn" class="btn ${currentAvatarUrl ? "" : "hidden"}">Remove</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px;">
+                  <div><div class="kpi-label">Display Name</div><input id="pf-name" value="${esc(d.display_name)}" placeholder="Your Name" style="width:100%;" /></div>
+                  <div><div class="kpi-label">Professional Title</div><input id="pf-title" value="${esc(d.professional_title)}" placeholder="e.g. AI Developer" style="width:100%;" /></div>
+                  <div><div class="kpi-label">Email Address</div><input id="pf-email" type="email" value="${esc(d.email)}" placeholder="you@example.com" style="width:100%;" /></div>
+                  <div><div class="kpi-label">Contact Number</div><input id="pf-phone" value="${esc(d.phone)}" placeholder="+91 98765 43210" style="width:100%;" /></div>
+                  <div><div class="kpi-label">Location</div><input id="pf-location" value="${esc(d.location)}" placeholder="City, Country" style="width:100%;" /></div>
+                  <div><div class="kpi-label">Instagram ID / URL</div><input id="pf-instagram" value="${esc(d.instagram)}" placeholder="@yourhandle" style="width:100%;" /></div>
+                  <div><div class="kpi-label">LinkedIn Profile URL</div><input id="pf-linkedin" value="${esc(d.linkedin_url)}" placeholder="https://linkedin.com/in/..." style="width:100%;" /></div>
+                  <div><div class="kpi-label">GitHub Profile URL</div><input id="pf-github" value="${esc(d.github_url)}" placeholder="https://github.com/..." style="width:100%;" /></div>
+                  <div><div class="kpi-label">Portfolio Website URL</div><input id="pf-portfolio" value="${esc(d.portfolio_url)}" placeholder="https://yourportfolio.dev" style="width:100%;" /></div>
+                  <div><div class="kpi-label">Personal Website URL</div><input id="pf-website" value="${esc(d.website_url)}" placeholder="https://yoursite.com" style="width:100%;" /></div>
+                </div>
+
+                <div style="margin-bottom:14px;">
+                  <div class="kpi-label">Short Bio / About Me</div>
+                  <textarea id="pf-bio" rows="3" placeholder="Write a short intro…" style="width:100%;background:var(--elev);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font:inherit;font-size:0.86rem;resize:vertical;">${esc(d.bio)}</textarea>
+                </div>
+
+                <div style="border-top:1px solid var(--border);padding-top:12px;margin-bottom:14px;">
+                  <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+                    <strong style="font-size:0.9rem;">Additional Social Links</strong>
+                    <button type="button" id="pf-add-link" class="btn">+ Add Link</button>
+                  </div>
+                  <div id="pf-links-wrap">${renderLinkRows()}</div>
+                </div>
+
+                <div id="pf-msg" style="font-size:0.83rem;margin-bottom:10px;min-height:18px;"></div>
+                <div class="row" style="margin-bottom:0;">
+                  <button type="button" id="pf-save-btn" class="btn btn-primary">Save Developer Profile</button>
+                  <button type="button" id="pf-refresh-btn" class="btn">Reload Saved</button>
+                </div>
+              </div>
+
+              <div class="card" style="position:sticky;top:16px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                  <strong style="font-size:0.92rem;">Live User Preview</strong>
+                  <span id="pf-preview-vis" class="badge ${d.is_visible ? "b-ok" : "b-err"}">${d.is_visible ? "Visible" : "Hidden"}</span>
+                </div>
+                <div id="pf-preview-body"></div>
+                <div style="font-size:0.74rem;color:var(--muted);margin-top:12px;">Only populated fields appear on Web, Mobile, and Desktop.</div>
+              </div>
+            </div>`;
+
+          const getFormPayload = () => ({
+            display_name: document.getElementById("pf-name").value.trim(),
+            professional_title: document.getElementById("pf-title").value.trim(),
+            bio: document.getElementById("pf-bio").value.trim(),
+            email: document.getElementById("pf-email").value.trim(),
+            phone: document.getElementById("pf-phone").value.trim(),
+            location: document.getElementById("pf-location").value.trim(),
+            instagram: document.getElementById("pf-instagram").value.trim(),
+            linkedin_url: document.getElementById("pf-linkedin").value.trim(),
+            github_url: document.getElementById("pf-github").value.trim(),
+            portfolio_url: document.getElementById("pf-portfolio").value.trim(),
+            website_url: document.getElementById("pf-website").value.trim(),
+            social_links: linksState.filter(l => String(l.url || "").trim()),
+            is_visible: document.getElementById("pf-visible").checked,
+          });
+
+          const renderAvatarThumb = () => {
+            const thumb = document.getElementById("pf-avatar-thumb");
+            const delBtn = document.getElementById("pf-avatar-del-btn");
+            if (currentAvatarUrl) {
+              thumb.innerHTML = `<img src="${esc(currentAvatarUrl)}?t=${Date.now()}" alt="Avatar" style="width:100%;height:100%;object-fit:cover;" />`;
+              delBtn.classList.remove("hidden");
+            } else {
+              const nm = document.getElementById("pf-name").value.trim();
+              const initials = nm ? nm.split(/\s+/).slice(0,2).map(w => w[0]).join("").toUpperCase() : "LA";
+              thumb.textContent = initials;
+              delBtn.classList.add("hidden");
+            }
+          };
+
+          const renderPreview = () => {
+            renderAvatarThumb();
+            const p = getFormPayload();
+            const visEl = document.getElementById("pf-preview-vis");
+            visEl.className = `badge ${p.is_visible ? "b-ok" : "b-err"}`;
+            visEl.textContent = p.is_visible ? "Visible" : "Hidden";
+            const preview = document.getElementById("pf-preview-body");
+            if (!p.is_visible) {
+              preview.innerHTML = `<div style="padding:18px;text-align:center;color:var(--muted);background:var(--elev);border-radius:12px;font-size:0.84rem;">Profile is hidden from users.</div>`;
+              return;
+            }
+            const badges = [];
+            if (p.linkedin_url && normUrl(p.linkedin_url)) badges.push(["LinkedIn", normUrl(p.linkedin_url)]);
+            if (p.github_url && normUrl(p.github_url)) badges.push(["GitHub", normUrl(p.github_url)]);
+            if (p.instagram && igHref(p.instagram)) badges.push([p.instagram.startsWith("@") ? p.instagram : `@${p.instagram}`, igHref(p.instagram)]);
+            if (p.portfolio_url && normUrl(p.portfolio_url)) badges.push(["Portfolio", normUrl(p.portfolio_url)]);
+            if (p.website_url && normUrl(p.website_url)) badges.push(["Website", normUrl(p.website_url)]);
+            for (const l of p.social_links) {
+              const u = l.platform === "instagram" ? igHref(l.url) : normUrl(l.url);
+              if (u) badges.push([l.label || l.platform, u]);
+            }
+            const hasAny = p.display_name || currentAvatarUrl || p.professional_title || p.bio || p.email || p.phone || p.location || badges.length;
+            if (!hasAny) {
+              preview.innerHTML = `<div style="padding:18px;text-align:center;color:var(--muted);background:var(--elev);border-radius:12px;font-size:0.84rem;">Fill in any field to preview. Empty fields stay hidden.</div>`;
+              return;
+            }
+            const initials = (p.display_name || "LA").split(/\s+/).slice(0,2).map(w => w[0]).join("").toUpperCase();
+            preview.innerHTML = `
+              <div style="background:var(--elev);border:1px solid var(--border);border-radius:14px;padding:16px;">
+                <div style="display:flex;align-items:center;gap:12px;margin-bottom:${p.bio || p.location || p.email || p.phone || badges.length ? "12px" : "0"};">
+                  <div style="width:52px;height:52px;border-radius:50%;overflow:hidden;background:var(--surface);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0;">
+                    ${currentAvatarUrl ? `<img src="${esc(currentAvatarUrl)}" alt="" style="width:100%;height:100%;object-fit:cover;" />` : esc(initials)}
+                  </div>
+                  <div style="min-width:0;">
+                    ${p.display_name ? `<div style="font-weight:700;font-size:1rem;">${esc(p.display_name)}</div>` : ""}
+                    ${p.professional_title ? `<div style="font-size:0.82rem;color:var(--accent);font-weight:600;">${esc(p.professional_title)}</div>` : ""}
+                    ${p.location ? `<div style="font-size:0.76rem;color:var(--muted);margin-top:2px;">📍 ${esc(p.location)}</div>` : ""}
+                  </div>
+                </div>
+                ${p.bio ? `<p style="margin:0 0 12px;font-size:0.83rem;line-height:1.45;color:var(--text);white-space:pre-line;">${esc(p.bio)}</p>` : ""}
+                ${p.email || p.phone ? `
+                  <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:${badges.length ? "12px" : "0"};font-size:0.82rem;">
+                    ${p.email ? `<div><span style="color:var(--muted);">Email:</span> ${esc(p.email)}</div>` : ""}
+                    ${p.phone ? `<div><span style="color:var(--muted);">Phone:</span> ${esc(p.phone)}</div>` : ""}
+                  </div>` : ""}
+                ${badges.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">${badges.map(([lbl, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" class="btn" style="padding:5px 10px;font-size:0.76rem;">${esc(lbl)}</a>`).join("")}</div>` : ""}
+              </div>`;
+          };
+
+          const bindLinkRows = () => {
+            const wrap = document.getElementById("pf-links-wrap");
+            wrap.querySelectorAll("[data-lfield]").forEach(el => {
+              el.oninput = el.onchange = () => {
+                const idx = Number(el.dataset.idx);
+                linksState[idx][el.dataset.lfield] = el.value;
+                renderPreview();
+              };
+            });
+            wrap.querySelectorAll("[data-del-link]").forEach(btn => {
+              btn.onclick = () => {
+                linksState.splice(Number(btn.dataset.delLink), 1);
+                wrap.innerHTML = renderLinkRows();
+                bindLinkRows();
+                renderPreview();
+              };
+            });
+          };
+
+          bindLinkRows();
+          renderPreview();
+          ["pf-name","pf-title","pf-bio","pf-email","pf-phone","pf-location","pf-instagram","pf-linkedin","pf-github","pf-portfolio","pf-website","pf-visible"].forEach(id => {
+            const el = document.getElementById(id);
+            el.addEventListener("input", renderPreview);
+            el.addEventListener("change", renderPreview);
+          });
+
+          document.getElementById("pf-add-link").onclick = () => {
+            linksState.push({ platform: "twitter", label: "", url: "" });
+            document.getElementById("pf-links-wrap").innerHTML = renderLinkRows();
+            bindLinkRows();
+          };
+
+          const msgEl = document.getElementById("pf-msg");
+          const setMsg = (txt, isErr = false) => {
+            msgEl.style.color = isErr ? "var(--danger)" : "var(--ok)";
+            msgEl.textContent = txt;
+          };
+
+          document.getElementById("pf-avatar-upload-btn").onclick = () => document.getElementById("pf-avatar-file").click();
+          document.getElementById("pf-avatar-file").onchange = async (e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            if (f.size > 2 * 1024 * 1024) { setMsg("Avatar image must be 2 MB or smaller.", true); return; }
+            const fd = new FormData();
+            fd.append("file", f);
+            try {
+              const r = await fetch("/api/v1/admin/profile/avatar", { method: "POST", headers: headers(), body: fd });
+              const data = await r.json().catch(() => ({}));
+              if (!r.ok) { setMsg(data.detail || "Upload failed.", true); return; }
+              currentAvatarUrl = data.avatar_url || "";
+              renderPreview();
+              setMsg("Profile photo updated live across all apps.");
+            } catch (err) { setMsg(`Upload error: ${err.message}`, true); }
+            finally { e.target.value = ""; }
+          };
+
+          document.getElementById("pf-avatar-del-btn").onclick = async () => {
+            if (!confirm("Remove the current profile photo?")) return;
+            try {
+              await api("/api/v1/admin/profile/avatar", { method: "DELETE" });
+              currentAvatarUrl = "";
+              renderPreview();
+              setMsg("Profile photo removed.");
+            } catch (err) { setMsg(err.message, true); }
+          };
+
+          document.getElementById("pf-save-btn").onclick = async () => {
+            const btn = document.getElementById("pf-save-btn");
+            btn.disabled = true;
+            try {
+              const saved = await api("/api/v1/admin/profile", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(getFormPayload()),
+              });
+              currentAvatarUrl = saved.avatar_url || "";
+              document.getElementById("pf-instagram").value = saved.instagram || "";
+              renderPreview();
+              setMsg("Saved! All connected Web, Mobile, and Desktop apps updated.");
+            } catch (err) { setMsg(err.message, true); }
+            finally { btn.disabled = false; }
+          };
+          document.getElementById("pf-refresh-btn").onclick = () => renderSection("profile");
         } else if (sec === "audit") {
           const d = await api("/api/v1/admin/audit-logs?limit=50");
           contentEl.innerHTML = `
@@ -641,6 +905,7 @@
       tool_changed: new Set(["mcp", "overview", "health"]),
       permission_changed: new Set(["security", "audit"]),
       security_changed: new Set(["security", "overview", "health"]),
+      profile_changed: new Set(["profile", "audit"]),
       metrics_updated: new Set(["overview", "analytics", "performance", "audit"]),
     };
 

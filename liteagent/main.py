@@ -32,6 +32,7 @@ from liteagent.api import (
     metrics,
     models,
     permissions,
+    profile,
     rag,
     sessions,
     tokens,
@@ -168,8 +169,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_default_cors_origins(),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "ngrok-skip-browser-warning"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "If-None-Match", "ngrok-skip-browser-warning"],
 )
 
 
@@ -199,6 +200,8 @@ app.include_router(control.router)
 app.include_router(permissions.router)
 app.include_router(admin.auth_router)
 app.include_router(admin.router)
+app.include_router(profile.public_router)
+app.include_router(profile.admin_router)
 app.include_router(tokens.router)
 
 if CLIENT_DIR.is_dir():
