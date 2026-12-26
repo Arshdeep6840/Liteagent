@@ -364,74 +364,82 @@ class AgentRuntime:
             ).model_dump(),
         )
 
-        # Step 1: Tier 0 contact resolution (read-only).
-        res_out, res_err = await self.mcp_client.execute_with_policy(
-            tool_name="whatsapp_resolve_contact",
-            raw_args={"name": recipient},
-            task_run_id=task_run_id,
-            session_id=session_id,
-            step=1,
-            emit_event=_emit,
-            unattended=unattended,
-            owner_id=owner_id,
-        )
-        while not emitted.empty():
-            yield emitted.get_nowait()
-
-        try:
-            lookup = (
-                json.loads(res_out)
-                if not res_err
-                else {"status": "unavailable", "reason": res_out}
-            )
-        except Exception:
-            lookup = {"status": "unavailable", "reason": res_out}
-
-        lstatus = lookup.get("status")
-        if lstatus == "ambiguous":
-            matches = lookup.get("matches") or []
-            lines = "\n".join(
-                f"- **{m.get('name')}** ({m.get('phone')}) — *{m.get('source', 'contacts')}*"
-                for m in matches
-            )
-            reply = (
-                f"Multiple contacts match **{recipient}**. Please specify which contact you "
-                f"want to message with:\n> {exact_msg}\n\n{lines}"
-            )
-            async for ev in self._finish_direct_reply(
+        # If the user already included a phone number (e.g. "Raman (+91 79863 44044)"),
+        # skip contact lookup ambiguity and go straight to Tier 2 HITL send!
+        if intent.recipient_phone:
+            contact = {
+                "name": recipient,
+                "phone": intent.recipient_phone,
+            }
+        else:
+            # Step 1: Tier 0 contact resolution (read-only).
+            res_out, res_err = await self.mcp_client.execute_with_policy(
+                tool_name="whatsapp_resolve_contact",
+                raw_args={"name": recipient},
                 task_run_id=task_run_id,
                 session_id=session_id,
-                model_name=model_name,
-                route="message",
-                reply=reply,
-                step_count=1,
-                state_extra={"intent": "message", "status": "ambiguous"},
-            ):
-                yield ev
-            return
-
-        if lstatus != "resolved":
-            reason = lookup.get("reason") or f"Could not resolve contact '{recipient}'."
-            reply = (
-                f"Could not find or access a unique WhatsApp contact for **{recipient}**: "
-                f"{reason}\n\n"
-                f"Your exact message was preserved and **NOT** sent:\n> {exact_msg}\n\n"
-                "Provide the recipient's phone number (e.g. with country code) or add them "
-                "to `data/contacts.json` / connect your Android phone via ADB."
+                step=1,
+                emit_event=_emit,
+                unattended=unattended,
+                owner_id=owner_id,
             )
-            async for ev in self._finish_direct_reply(
-                task_run_id=task_run_id,
-                session_id=session_id,
-                model_name=model_name,
-                route="message",
-                reply=reply,
-                step_count=1,
-                state_extra={"intent": "message", "status": lstatus},
-            ):
-                yield ev
-            return
+            while not emitted.empty():
+                yield emitted.get_nowait()
 
-        contact = lookup["contact"]
+            try:
+                lookup = (
+                    json.loads(res_out)
+                    if not res_err
+                    else {"status": "unavailable", "reason": res_out}
+                )
+            except Exception:
+                lookup = {"status": "unavailable", "reason": res_out}
+
+            lstatus = lookup.get("status")
+            if lstatus == "ambiguous":
+                matches = lookup.get("matches") or []
+                lines = "\n".join(
+                    f"- **{m.get('name')}** ({m.get('phone')}) — *{m.get('source', 'contacts')}*"
+                    for m in matches
+                )
+                reply = (
+                    f"Multiple contacts match **{recipient}**. Please specify which contact you "
+                    f"want to message with:\n> {exact_msg}\n\n{lines}"
+                )
+                async for ev in self._finish_direct_reply(
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    model_name=model_name,
+                    route="message",
+                    reply=reply,
+                    step_count=1,
+                    state_extra={"intent": "message", "status": "ambiguous"},
+                ):
+                    yield ev
+                return
+
+            if lstatus != "resolved":
+                reason = lookup.get("reason") or f"Could not resolve contact '{recipient}'."
+                reply = (
+                    f"Could not find or access a unique WhatsApp contact for **{recipient}**: "
+                    f"{reason}\n\n"
+                    f"Your exact message was preserved and **NOT** sent:\n> {exact_msg}\n\n"
+                    "Provide the recipient's phone number (e.g. with country code) or add them "
+                    "to `data/contacts.json` / connect your Android phone via ADB."
+                )
+                async for ev in self._finish_direct_reply(
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    model_name=model_name,
+                    route="message",
+                    reply=reply,
+                    step_count=1,
+                    state_extra={"intent": "message", "status": lstatus},
+                ):
+                    yield ev
+                return
+
+            contact = lookup["contact"]
         # Step 2: Tier 2 HITL confirmation & dispatch with exact verbatim message.
         # Stream approval_required events immediately while execute_with_policy waits.
         send_task = asyncio.create_task(

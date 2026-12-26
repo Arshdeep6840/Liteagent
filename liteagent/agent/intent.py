@@ -257,13 +257,16 @@ _MSG_TRIGGER_RE = re.compile(
     re.IGNORECASE,
 )
 
+_RECIPIENT_PATTERN = r"(?P<recipient>[A-Za-z0-9+][A-Za-z0-9 ._\-+()]{0,64}?)"
+_INLINE_PHONE_RE = re.compile(r"\(\s*(\+?[\d][\d\s\-]{6,18}\d)\s*\)")
+
 _MSG_QUOTED_RE = re.compile(
     r"""^\s*(?:please\s+|can\s+you\s+|could\s+you\s+)?"""
     r"""(?:reply\s+to|send\s+(?:a\s+)?(?:whatsapp\s+)?(?:message|msg)\s+to|"""
     r"""message|msg|tell|whatsapp)\s+"""
     r"""(?:(?:my\s+)?(?:contact|contect|friend)\s+)?"""
-    r"""(?P<recipient>[A-Za-z0-9+][A-Za-z0-9 ._\-+]{0,48}?)\s+"""
-    r"""(?:on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp)\s+)?"""
+    + _RECIPIENT_PATTERN
+    + r"""\s+(?:on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp)\s+)?"""
     r"""(?:(?:that|saying|with|:|,)\s*)?"""
     r"""(?P<q>["“'‘])(?P<msg>[^"”'’]+?)(?:["”'’])\s*"""
     r"""(?:\s+on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp))?[.!? ]*$""",
@@ -275,8 +278,8 @@ _MSG_QUOTED_MSG_FIRST_RE = re.compile(
     r"""(?:send|reply)\s+(?:a\s+)?(?:(?:whatsapp|whatsap)\s+)?"""
     r"""(?P<q>["“'‘])(?P<msg>[^"”'’]+?)(?:["”'’])\s+to\s+"""
     r"""(?:(?:my\s+)?(?:contact|contect|friend)\s+)?"""
-    r"""(?P<recipient>[A-Za-z0-9+][A-Za-z0-9 ._\-+]{0,48}?)\s*"""
-    r"""(?:\s+on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp))?[.!? ]*$""",
+    + _RECIPIENT_PATTERN
+    + r"""\s*(?:\s+on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp))?[.!? ]*$""",
     re.IGNORECASE,
 )
 
@@ -285,8 +288,8 @@ _MSG_UNQUOTED_RE = re.compile(
     r"""(?:reply\s+to|send\s+(?:a\s+)?(?:whatsapp\s+)?(?:message|msg)\s+to|"""
     r"""message|msg|tell|whatsapp)\s+"""
     r"""(?:(?:my\s+)?(?:contact|contect|friend)\s+)?"""
-    r"""(?P<recipient>[A-Za-z0-9+][A-Za-z0-9 ._\-+]{0,48}?)\s+"""
-    r"""(?:on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp)\s+)?"""
+    + _RECIPIENT_PATTERN
+    + r"""\s+(?:on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp)\s+)?"""
     r"""(?:that|saying|:)\s+"""
     r"""(?P<msg>.+?)\s*(?:\s+on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp))?[.!]*$""",
     re.IGNORECASE,
@@ -297,8 +300,8 @@ _MSG_ONLY_RECIPIENT_RE = re.compile(
     r"""(?:reply\s+to|send\s+(?:a\s+)?(?:whatsapp\s+)?(?:message|msg)\s+to|"""
     r"""message|msg|whatsapp)\s+"""
     r"""(?:(?:my\s+)?(?:contact|contect|friend)\s+)?"""
-    r"""(?P<recipient>[A-Za-z0-9+][A-Za-z0-9 ._\-+]{0,48}?)\s+"""
-    r"""on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp)[.!? ]*$""",
+    + _RECIPIENT_PATTERN
+    + r"""\s+on\s+(?:whatsapp|whatsap|whtasapp|whatapp|whastapp)[.!? ]*$""",
     re.IGNORECASE,
 )
 
@@ -317,6 +320,7 @@ class IntentDecision:
     web_query: str | None = None
     rag_query: str | None = None
     recipient: str | None = None
+    recipient_phone: str | None = None
     message_text: str | None = None
     platform: str | None = None
     is_reply: bool = False
@@ -346,7 +350,14 @@ def _parse_messaging_intent(raw_prompt: str) -> IntentDecision | None:
     for pattern in (_MSG_QUOTED_RE, _MSG_QUOTED_MSG_FIRST_RE, _MSG_UNQUOTED_RE):
         m = pattern.match(raw)
         if m:
-            recipient = m.group("recipient").strip(" ,:-")
+            raw_recipient = m.group("recipient").strip(" ,:-")
+            m_phone = _INLINE_PHONE_RE.search(raw_recipient)
+            recipient_phone = m_phone.group(1).strip() if m_phone else None
+            recipient = (
+                _INLINE_PHONE_RE.sub("", raw_recipient).strip(" ,:-")
+                if m_phone
+                else raw_recipient
+            ) or raw_recipient
             # Preserve exact user message text (no typo rewriting or translation!).
             message_text = m.group("msg").strip()
             # Guard against "open whatsapp and search" or empty recipient/msg
@@ -358,6 +369,7 @@ def _parse_messaging_intent(raw_prompt: str) -> IntentDecision | None:
                 intent="message",
                 normalized_prompt=raw,
                 recipient=recipient,
+                recipient_phone=recipient_phone,
                 message_text=message_text,
                 platform=platform or "whatsapp",
                 is_reply=is_reply,

@@ -12,21 +12,21 @@
     "semantic_hash": ""
   },
   "liteagent/agent/approvals.py": {
-    "mtime": 1798276492.5937214,
-    "seen": 1798276777.206064,
-    "ast_hash": "c4c26d58830536861ed037b427a062de",
+    "mtime": 1798302272.3094056,
+    "seen": 1798302521.0757213,
+    "ast_hash": "eaf875340c629a1c509978000f5942b7",
     "semantic_hash": ""
   },
   "liteagent/agent/mcp_client.py": {
-    "mtime": 1798276493.172136,
-    "seen": 1798276777.206064,
-    "ast_hash": "bf39d6cb0ea617b386b276eda522fa51",
+    "mtime": 1798302319.0703602,
+    "seen": 1798302521.0757213,
+    "ast_hash": "3325f8e81e4dfb942256cca904291bd7",
     "semantic_hash": ""
   },
   "liteagent/agent/runtime.py": {
-    "mtime": 1798301760.8169668,
-    "seen": 1798301783.2240212,
-    "ast_hash": "5cff016c10bb671f2a91cf03ffa6b607",
+    "mtime": 1798302581.3791225,
+    "seen": 1798302613.1179776,
+    "ast_hash": "ffa346c78e973a82e1825e510ab1323e",
     "semantic_hash": ""
   },
   "liteagent/api/__init__.py": {
@@ -36,15 +36,15 @@
     "semantic_hash": ""
   },
   "liteagent/api/approvals.py": {
-    "mtime": 1798272911.714825,
-    "seen": 1798276777.206064,
-    "ast_hash": "7ce99c295819adabebf480f57a32ae3f",
+    "mtime": 1798302272.7477672,
+    "seen": 1798302521.0757213,
+    "ast_hash": "5386cd3b822a14ca8d939b7bf346ecfb",
     "semantic_hash": ""
   },
   "liteagent/api/chat.py": {
-    "mtime": 1798298674.0754914,
-    "seen": 1798298758.2716773,
-    "ast_hash": "0966ede7cb7a7d5a5c77ae03c970152c",
+    "mtime": 1798302272.9755955,
+    "seen": 1798302521.0757213,
+    "ast_hash": "f9d0da918fc19e9f234f09759d64a7ef",
     "semantic_hash": ""
   },
   "liteagent/api/health.py": {
@@ -66,21 +66,21 @@
     "semantic_hash": ""
   },
   "liteagent/db.py": {
-    "mtime": 1798298077.9862225,
-    "seen": 1798298758.2767458,
-    "ast_hash": "5168dbcac3c71405b1966e1efcb92833",
+    "mtime": 1798302249.9441555,
+    "seen": 1798302521.0988245,
+    "ast_hash": "7da69f938bd4b17f665651bfece209dc",
     "semantic_hash": ""
   },
   "liteagent/main.py": {
-    "mtime": 1798298086.4230666,
-    "seen": 1798298758.2767458,
-    "ast_hash": "d548ce8d42c1d7f1cc1bf4d086335851",
+    "mtime": 1798302319.769602,
+    "seen": 1798302521.0988245,
+    "ast_hash": "afc0b3a142bb0ebd48e7b07057c0f6db",
     "semantic_hash": ""
   },
   "liteagent/schemas.py": {
-    "mtime": 1798298078.1690252,
-    "seen": 1798298758.2807379,
-    "ast_hash": "71b2be3f0cccb98c822c536d2ab1eb4e",
+    "mtime": 1798302224.3382282,
+    "seen": 1798302521.1093948,
+    "ast_hash": "cd761c6932b0d796529841e52de95788",
     "semantic_hash": ""
   },
   "liteagent/security.py": {
@@ -156,9 +156,9 @@
     "semantic_hash": ""
   },
   "client/index.html": {
-    "mtime": 1798298302.4084525,
-    "seen": 1798298758.3463006,
-    "ast_hash": "7d160796f01f07865753e0f21419a231",
+    "mtime": 1798302338.9885707,
+    "seen": 1798302521.2534046,
+    "ast_hash": "1123a82ea8ee24345510dd08e8c9a239",
     "semantic_hash": ""
   },
   "app/lib/core/api_client.dart": {
@@ -1884,9 +1884,9 @@
     "semantic_hash": ""
   },
   "mcp_servers/mobile_bridge.py": {
-    "mtime": 1798276697.381381,
-    "seen": 1798276777.206064,
-    "ast_hash": "5ab1db3d122bec67cb63b30a99b96ef4",
+    "mtime": 1798302581.633683,
+    "seen": 1798302613.1442215,
+    "ast_hash": "66a81b24a07616397e7258d1357322da",
     "semantic_hash": ""
   },
   "mcp_servers/pc_control.py": {
@@ -1986,9 +1986,9 @@
     "semantic_hash": ""
   },
   "tests/test_multiuser_tokens.py": {
-    "mtime": 1798282379.3227658,
-    "seen": 1798282435.383266,
-    "ast_hash": "201e9f16c641c2b93b7bf072bf4b5acb",
+    "mtime": 1798302481.0430248,
+    "seen": 1798302521.1335235,
+    "ast_hash": "b6ec607c57f0b5ccef7be186d5b74dee",
     "semantic_hash": ""
   },
   "liteagent/control/fast_actions.py": {
@@ -2004,15 +2004,15 @@
     "semantic_hash": ""
   },
   "client/js/api.js": {
-    "mtime": 1798298214.5008543,
-    "seen": 1798298758.266076,
-    "ast_hash": "34e19fc2fa856762464bf36363c6e755",
+    "mtime": 1798302338.6399703,
+    "seen": 1798302521.073711,
+    "ast_hash": "75a7f09f784a7e1b343f2648c8e9724a",
     "semantic_hash": ""
   },
   "client/js/app.js": {
-    "mtime": 1798298674.2389324,
-    "seen": 1798298758.266076,
-    "ast_hash": "774d0746500ad3842b5c306bbd338835",
+    "mtime": 1798302381.309424,
+    "seen": 1798302521.073711,
+    "ast_hash": "a5fadbcfcb7b158b4fd1b50b8da03ba8",
     "semantic_hash": ""
   },
   "client/js/icons.js": {
@@ -2034,9 +2034,9 @@
     "semantic_hash": ""
   },
   "liteagent/agent/intent.py": {
-    "mtime": 1798301760.6284633,
-    "seen": 1798301783.2240212,
-    "ast_hash": "0ce4d3363059c552e2521eb633d01f6a",
+    "mtime": 1798302581.1596806,
+    "seen": 1798302613.1169744,
+    "ast_hash": "d5a420d7db50305cee0ced926a2663dc",
     "semantic_hash": ""
   },
   "tests/test_intent_routing.py": {
@@ -2046,15 +2046,39 @@
     "semantic_hash": ""
   },
   "mcp_servers/whatsapp_bridge.py": {
-    "mtime": 1798301761.024119,
-    "seen": 1798301783.2406278,
-    "ast_hash": "618da093d05410a70c1327fe6fdbc753",
+    "mtime": 1798302581.9318836,
+    "seen": 1798302613.1462152,
+    "ast_hash": "8f4dea0053639cc8dca1968a1ced68ae",
     "semantic_hash": ""
   },
   "tests/test_whatsapp_intent.py": {
-    "mtime": 1798301737.006701,
-    "seen": 1798301783.2673638,
-    "ast_hash": "b2dd40792435ff43b19f60780fadd91a",
+    "mtime": 1798302589.2855587,
+    "seen": 1798302613.1643195,
+    "ast_hash": "f5125f36901046c4e99994a9b68929e6",
+    "semantic_hash": ""
+  },
+  "client/js/permissions.js": {
+    "mtime": 1798302365.6993067,
+    "seen": 1798302521.0757213,
+    "ast_hash": "e008e921b9ab733a217e2672b89fafd4",
+    "semantic_hash": ""
+  },
+  "liteagent/api/permissions.py": {
+    "mtime": 1798302414.9692957,
+    "seen": 1798302521.0899625,
+    "ast_hash": "f485e559a57d933906230bbb80a562bc",
+    "semantic_hash": ""
+  },
+  "liteagent/control/permission_manager.py": {
+    "mtime": 1798302224.140845,
+    "seen": 1798302521.0968125,
+    "ast_hash": "01b6c0510648cb00ec371ba05cf34c3c",
+    "semantic_hash": ""
+  },
+  "tests/test_permissions.py": {
+    "mtime": 1798302415.125826,
+    "seen": 1798302521.1345224,
+    "ast_hash": "31e670f6a18f6c0f5c2405ee19ce74c0",
     "semantic_hash": ""
   }
 }

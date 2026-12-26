@@ -34,6 +34,11 @@ def _adb_bin() -> str:
     raise FileNotFoundError("adb not found on PATH or standard Android SDK locations.")
 
 
+_PLACEHOLDER_SERIALS = frozenset(
+    {"", "none", "null", "serial", "device_serial", "your_device_serial", "<serial>"}
+)
+
+
 def _adb_cmd(
     args: list[str],
     serial: str | None = None,
@@ -42,8 +47,9 @@ def _adb_cmd(
     if is_emergency_stopped():
         raise RuntimeError("Blocked: Emergency stop is currently engaged.")
     base = [_adb_bin()]
-    if serial:
-        base.extend(["-s", serial.strip()])
+    clean_serial = (serial or "").strip()
+    if clean_serial and clean_serial.lower() not in _PLACEHOLDER_SERIALS:
+        base.extend(["-s", clean_serial])
     base.extend(args)
     return subprocess.run(base, capture_output=True, timeout=timeout, shell=False)
 

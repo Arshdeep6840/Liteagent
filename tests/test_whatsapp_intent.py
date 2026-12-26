@@ -35,6 +35,21 @@ def _spec(name: str, *, enabled: bool = True) -> ToolSpec:
     )
 
 
+def test_exact_user_prompt_with_parenthesized_phone() -> None:
+    prompt = (
+        'reply to contect Raman (+91 79863 44044) that '
+        '"me kall da open hi ni kita app " on whatsapp'
+    )
+    d = classify_intent(prompt)
+    assert d.intent == "message"
+    assert d.recipient == "Raman"
+    assert d.recipient_phone == "+91 79863 44044"
+    assert d.platform == "whatsapp"
+    assert d.is_reply is True
+    assert d.message_text == "me kall da open hi ni kita app"
+    assert d.allowed_tools == MESSAGE_TOOLS
+
+
 def test_exact_user_prompt_roman_punjabi_preserved() -> None:
     prompt = 'reply to contect Raman that "me kall da open hi ni kita app " on whatsapp'
     d = classify_intent(prompt)

@@ -47,6 +47,11 @@ def _adb_bin() -> str | None:
     return None
 
 
+_PLACEHOLDER_SERIALS = frozenset(
+    {"", "none", "null", "serial", "device_serial", "your_device_serial", "<serial>"}
+)
+
+
 def _adb_cmd(
     args: list[str],
     serial: str | None = None,
@@ -56,13 +61,20 @@ def _adb_cmd(
     if not adb:
         return None
     base = [adb]
-    if serial:
-        base.extend(["-s", serial.strip()])
+    clean_serial = (serial or "").strip()
+    if clean_serial and clean_serial.lower() not in _PLACEHOLDER_SERIALS:
+        base.extend(["-s", clean_serial])
     base.extend(args)
     return subprocess.run(base, capture_output=True, timeout=timeout, shell=False)
 
 
 def _has_adb_device(serial: str | None = None) -> bool:
+    clean_serial = (serial or "").strip()
+    filter_serial = (
+        clean_serial
+        if clean_serial and clean_serial.lower() not in _PLACEHOLDER_SERIALS
+        else None
+    )
     proc = _adb_cmd(["devices"], timeout=8.0)
     if proc is None or proc.returncode != 0:
         return False
@@ -70,7 +82,7 @@ def _has_adb_device(serial: str | None = None) -> bool:
     for line in lines:
         parts = line.split()
         if len(parts) >= 2 and parts[1] == "device":
-            if serial is None or parts[0] == serial.strip():
+            if filter_serial is None or parts[0] == filter_serial:
                 return True
     return False
 
