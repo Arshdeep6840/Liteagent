@@ -30,11 +30,20 @@ class LiteAgentApiClient {
   }) : _client = client ?? http.Client();
 
   String get _cleanBase => baseUrl.replaceAll(RegExp(r'/+$'), '');
-  Map<String, String> get _authHeaders => {'Authorization': 'Bearer $apiToken'};
+  Map<String, String> get _baseHeaders => _cleanBase.toLowerCase().contains('ngrok')
+      ? const {'ngrok-skip-browser-warning': 'true'}
+      : const {};
+  Map<String, String> get _authHeaders => {
+        'Authorization': 'Bearer $apiToken',
+        ..._baseHeaders,
+      };
 
   Future<Map<String, dynamic>> getHealth() async {
     final resp = await _client
-        .get(Uri.parse('$_cleanBase/api/v1/health'))
+        .get(
+          Uri.parse('$_cleanBase/api/v1/health'),
+          headers: _baseHeaders,
+        )
         .timeout(const Duration(seconds: 3));
     _ensureOk(resp);
     return jsonDecode(resp.body) as Map<String, dynamic>;
