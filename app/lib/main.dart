@@ -18,6 +18,11 @@ final ThemeController appThemeController = ThemeController(ThemeMode.dark);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Low-RAM optimization: cap Flutter's decoded image cache to 24 MB / 60 images
+  // (default is 100 MB / 1000 images), keeping memory lean on 2–4 GB phones.
+  final imageCache = PaintingBinding.instance.imageCache;
+  imageCache.maximumSize = 60;
+  imageCache.maximumSizeBytes = 24 * 1024 * 1024;
   const store = SecureConfigStore();
   final url = await store.loadHubUrl();
   final token = (await store.loadApiToken()) ?? '';

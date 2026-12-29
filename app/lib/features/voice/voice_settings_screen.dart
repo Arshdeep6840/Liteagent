@@ -6,17 +6,20 @@ import 'package:flutter/material.dart';
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
 import '../device_control/mobile_bridge.dart';
+import 'mobile_wake_service.dart';
 import 'voice_controller.dart';
 
 /// Persisted per-user Voice Assistant & "Hey Lite" Wake Word settings screen.
 class VoiceSettingsScreen extends StatefulWidget {
   final LiteAgentApiClient apiClient;
   final VoiceLoopClient? voiceClient;
+  final VoidCallback? onSettingsChanged;
 
   const VoiceSettingsScreen({
     super.key,
     required this.apiClient,
     this.voiceClient,
+    this.onSettingsChanged,
   });
 
   @override
@@ -31,6 +34,10 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
   VoiceEngineStatus? _status;
   bool _loading = true;
   bool _saving = false;
+  bool _bgWakeEnabled = false;
+  bool _bgWakeRunning = false;
+  bool _batteryUnrestricted = true;
+  bool _overlayAllowed = false;
   String? _error;
 
   static const _languages = <(String, String)>[
@@ -62,10 +69,25 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
     try {
       final st = await _voice.getStatus();
       final cfg = await _voice.getSettings();
+      var bgEnabled = false;
+      var bgRunning = false;
+      var batteryOk = true;
+      var overlayOk = false;
+      if (BackgroundWakeWordBridge.isSupported) {
+        final bg = await BackgroundWakeWordBridge.getState();
+        bgEnabled = bg['enabled'] == true;
+        bgRunning = bg['running'] == true;
+        batteryOk = await BackgroundWakeWordBridge.isIgnoringBatteryOptimizations();
+        overlayOk = await BackgroundWakeWordBridge.canDrawOverlays();
+      }
       if (!mounted) return;
       setState(() {
         _status = st;
         _settings = cfg;
+        _bgWakeEnabled = bgEnabled;
+        _bgWakeRunning = bgRunning;
+        _batteryUnrestricted = batteryOk;
+        _overlayAllowed = overlayOk;
         _phraseCtrl.text = cfg.wakePhrase;
         _loading = false;
       });
@@ -91,6 +113,7 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
         _settings = saved;
         _saving = false;
       });
+      widget.onSettingsChanged?.call();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -101,6 +124,71 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
         SnackBar(content: Text('Save failed: $e')),
       );
     }
+  }
+
+  Future<void> _toggleBackgroundWake(bool enable) async {
+    if (!BackgroundWakeWordBridge.isSupported) return;
+    setState(() {
+      _bgWakeEnabled = enable;
+      _saving = true;
+    });
+    try {
+      if (enable) {
+        final ensured = _settings.copyWith(
+          enabled: true,
+          wakeWordEnabled: true,
+          mode: 'continuous',
+        );
+        final saved = await _voice.saveSettings(ensured);
+        final ok = await BackgroundWakeWordBridge.start(
+          baseUrl: widget.apiClient.baseUrl,
+          apiToken: widget.apiClient.apiToken,
+          settings: saved,
+        );
+        if (!mounted) return;
+        setState(() {
+          _settings = saved;
+          _bgWakeRunning = ok;
+          _bgWakeEnabled = ok;
+          _saving = false;
+        });
+        if (!ok) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not start background wake word — check microphone permission.'),
+            ),
+          );
+        }
+      } else {
+        await BackgroundWakeWordBridge.stop();
+        if (!mounted) return;
+        setState(() {
+          _bgWakeRunning = false;
+          _saving = false;
+        });
+      }
+      widget.onSettingsChanged?.call();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Background wake word update failed: $e')),
+      );
+    }
+  }
+
+  Future<void> _requestBatteryExemption() async {
+    await BackgroundWakeWordBridge.requestIgnoreBatteryOptimizations();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final ok = await BackgroundWakeWordBridge.isIgnoringBatteryOptimizations();
+    if (mounted) setState(() => _batteryUnrestricted = ok);
+  }
+
+  Future<void> _requestOverlayPermission() async {
+    await BackgroundWakeWordBridge.requestOverlayPermission();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final ok = await BackgroundWakeWordBridge.canDrawOverlays();
+    if (mounted) setState(() => _overlayAllowed = ok);
   }
 
   @override
@@ -223,10 +311,86 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
                 ),
                 SwitchListTile(
                   title: const Text('Enable Wake Word'),
-                  subtitle: const Text('Requires local openWakeWord + hey_lite.onnx model'),
+                  subtitle: Text(
+                    isMobile
+                        ? 'Foreground "Hey Lite" detection via Hub openWakeWord'
+                        : 'Requires local openWakeWord + hey_lite.onnx model',
+                  ),
                   value: _settings.wakeWordEnabled,
-                  onChanged: (v) => _update(_settings.copyWith(wakeWordEnabled: v)),
+                  onChanged: (v) => _update(
+                    v
+                        ? _settings.copyWith(
+                            wakeWordEnabled: true,
+                            enabled: true,
+                            mode: 'continuous',
+                          )
+                        : _settings.copyWith(wakeWordEnabled: false),
+                  ),
                 ),
+                if (BackgroundWakeWordBridge.isSupported) ...[
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        children: [
+                          SwitchListTile(
+                            title: const Text('Keep Listening When Closed'),
+                            subtitle: Text(
+                              _bgWakeRunning
+                                  ? 'Active in background — persistent notification shown'
+                                  : 'Listen for "${_settings.wakePhrase}" even when app is closed or screen is off',
+                            ),
+                            value: _bgWakeEnabled,
+                            onChanged: _toggleBackgroundWake,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'Samsung/Android Battery Sleep',
+                                    style: TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                                _batteryUnrestricted
+                                    ? _badge('Unrestricted', true)
+                                    : TextButton.icon(
+                                        onPressed: _requestBatteryExemption,
+                                        icon: const Icon(Icons.battery_saver_outlined, size: 16),
+                                        label: const Text('Allow Unrestricted'),
+                                      ),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'Floating Visual Over Other Apps',
+                                    style: TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                                _overlayAllowed
+                                    ? _badge('Enabled', true)
+                                    : TextButton.icon(
+                                        onPressed: _requestOverlayPermission,
+                                        icon: const Icon(Icons.layers_outlined, size: 16),
+                                        label: const Text('Enable Visual'),
+                                      ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 SwitchListTile(
                   title: const Text('Voice Responses (TTS)'),
                   subtitle: const Text('Speak replies aloud when Hub TTS is available'),
@@ -309,8 +473,11 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
                         ),
                         SizedBox(height: 6),
                         Text(
-                          '• Android: Foreground listening requires RECORD_AUDIO. Always-on '
-                          'background wake-word requires a foreground service notification.\n'
+                          '• Android: Enable "Keep Listening When Closed" to run a '
+                          'persistent foreground microphone service (shows an ongoing '
+                          'notification with Stop + Android green mic dot, unlike Google\'s '
+                          'locked system-app DSP). Set battery to Unrestricted on Samsung '
+                          'so OneUI does not sleep it.\n'
                           '• iOS: Apple restricts continuous background microphone capture for '
                           'third-party apps. Foreground Push-to-Talk & Shortcuts are supported; '
                           'background wake-word is not enabled on iOS.\n'

@@ -68,6 +68,18 @@ class OpenWakeWordEngine:
         )
 
     @property
+    def pretrained_models(self) -> list[str]:
+        """List any pretrained openWakeWord ONNX wake-word models installed locally."""
+        spec = importlib.util.find_spec("openwakeword")
+        if spec is None or not spec.origin:
+            return []
+        res_dir = Path(spec.origin).parent / "resources" / "models"
+        if not res_dir.is_dir():
+            return []
+        infra = {"melspectrogram", "embedding_model", "silero_vad"}
+        return sorted(p.stem for p in res_dir.glob("*.onnx") if p.stem not in infra)
+
+    @property
     def model_path(self) -> str:
         resolved = self._resolve_model_path()
         return str(resolved) if resolved is not None else self._configured_path

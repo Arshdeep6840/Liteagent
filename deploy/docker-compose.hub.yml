@@ -1,7 +1,10 @@
-# Optional always-on Mini-Hub container for 24/7 home servers / mini-PCs.
-# Pair with:
-#   1. Ollama on host (127.0.0.1:11434) with OLLAMA_MAX_LOADED_MODELS=2
-#   2. Private tailnet HTTPS via: ./deploy/setup_tailscale.sh (tailscale serve --bg http://127.0.0.1:8000)
+# Optional always-on Mini-Hub container for 24/7 home servers / mini-PCs / cloud hosts.
+# Pair with one of:
+#   1. Ollama on the same Docker host: LITEAGENT_LLM_BASE_URL=http://host.docker.internal:11434/v1
+#   2. Remote Ollama over Tailscale/HTTPS: LITEAGENT_LLM_BASE_URL=https://<your-host>/v1 (+ optional LITEAGENT_LLM_API_KEY)
+#   3. External OpenAI-compatible provider: set LITEAGENT_LLM_BASE_URL, LITEAGENT_LLM_API_KEY, and LITEAGENT_MODEL
+# Keep the host port bound to 127.0.0.1 behind Tailscale or a TLS reverse proxy:
+#   ./deploy/setup_tailscale.sh (tailscale serve --bg http://127.0.0.1:8000)
 
 services:
   liteagent-hub:
@@ -13,10 +16,14 @@ services:
     env_file:
       - ../.env
     environment:
-      LITEAGENT_HOST: 127.0.0.1
+      LITEAGENT_HOST: 0.0.0.0
+      LITEAGENT_ALLOW_NON_LOOPBACK: "true"
       LITEAGENT_PORT: 8000
       LITEAGENT_DB_PATH: /app/data/liteagent.db
       LITEAGENT_WORKSPACE_ROOT: /app/workspace
+      LITEAGENT_LLM_BASE_URL: ${LITEAGENT_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

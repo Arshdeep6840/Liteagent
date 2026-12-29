@@ -8,6 +8,7 @@ import io
 import os
 import wave
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 
@@ -20,10 +21,12 @@ class LazyPiperTTS:
         idle_timeout_seconds: float = 300.0,
         synthesize_fn: Callable[[str], bytes] | None = None,
     ) -> None:
-        self.model_path = model_path or os.environ.get(
-            "LITEAGENT_PIPER_MODEL_PATH",
-            "en_US-lessac-medium.onnx",
+        env_path = os.environ.get("LITEAGENT_PIPER_MODEL_PATH", "").strip()
+        default_cand = Path("data/models/en_US-lessac-medium.onnx")
+        resolved_default = (
+            str(default_cand) if default_cand.is_file() else "en_US-lessac-medium.onnx"
         )
+        self.model_path = model_path or env_path or resolved_default
         self.idle_timeout_seconds = idle_timeout_seconds
         self._synthesize_fn = synthesize_fn
         self._voice: Any = None
@@ -33,6 +36,11 @@ class LazyPiperTTS:
     def is_loaded(self) -> bool:
         """Return whether the Piper ONNX voice is currently resident in memory."""
         return self._voice is not None
+
+    @property
+    def model_exists(self) -> bool:
+        """Return whether the configured Piper ONNX model file exists on disk."""
+        return Path(self.model_path).is_file()
 
     def _schedule_unload(self) -> None:
         if self._unload_task is not None and not self._unload_task.done():

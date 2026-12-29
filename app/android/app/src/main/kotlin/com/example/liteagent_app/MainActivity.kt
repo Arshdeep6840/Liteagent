@@ -22,9 +22,11 @@ class MainActivity : FlutterActivity() {
     private val channelName = "com.liteagent/device_bridge"
     private val voiceChannelName = "com.liteagent/voice"
     private val voiceEventsName = "com.liteagent/voice_events"
+    private val wakeBgEventsName = "com.liteagent/wake_bg_events"
 
     private var voiceChannel: MethodChannel? = null
     private var voiceEventSink: EventChannel.EventSink? = null
+    private var wakeBgEventSink: EventChannel.EventSink? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
 
@@ -37,6 +39,32 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val REQ_RECORD_AUDIO = 9042
+        private const val REQ_BG_MIC_PERM = 9043
+        const val EXTRA_OPEN_VOICE_ASSISTANT = "open_voice_assistant"
+        const val EXTRA_OPEN_VOICE_SETTINGS = "open_voice_settings"
+        const val EXTRA_INITIAL_PROMPT = "initial_prompt"
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val initialPrompt = intent.getStringExtra(EXTRA_INITIAL_PROMPT)
+        if (!initialPrompt.isNullOrBlank()) {
+            intent.removeExtra(EXTRA_INITIAL_PROMPT)
+            runOnUiThread {
+                wakeBgEventSink?.success(mapOf("state" to "run_prompt", "text" to initialPrompt))
+            }
+        } else if (intent.getBooleanExtra(EXTRA_OPEN_VOICE_ASSISTANT, false)) {
+            intent.removeExtra(EXTRA_OPEN_VOICE_ASSISTANT)
+            runOnUiThread {
+                wakeBgEventSink?.success(mapOf("state" to "open_overlay", "text" to ""))
+            }
+        } else if (intent.getBooleanExtra(EXTRA_OPEN_VOICE_SETTINGS, false)) {
+            intent.removeExtra(EXTRA_OPEN_VOICE_SETTINGS)
+            runOnUiThread {
+                wakeBgEventSink?.success(mapOf("state" to "open_settings", "text" to ""))
+            }
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -163,7 +191,12 @@ class MainActivity : FlutterActivity() {
                         when (call.method) {
                             "startListening" -> handleStartListening(result)
                             "stopListening" -> {
-                                speechRecognizer?.stopListening()
+                                try {
+                                    speechRecognizer?.stopListening()
+                                } catch (e: Exception) {
+                                    android.util.Log.w("LiteAgentVoice", "stopListening failed: ${e.message}")
+                                    destroyRecognizer()
+                                }
                                 result.success(true)
                             }
                             "shutdownStt" -> {
@@ -194,6 +227,72 @@ class MainActivity : FlutterActivity() {
                                 shutdownTts()
                                 result.success(true)
                             }
+                            "startBackgroundWakeWord" -> handleStartBackgroundWakeWord(call.arguments, result)
+                            "stopBackgroundWakeWord" -> {
+                                WakeWordForegroundService.setEnabledPref(this, false)
+                                val stopIntent = Intent(this, WakeWordForegroundService::class.java).apply {
+                                    action = WakeWordForegroundService.ACTION_STOP
+                                }
+                                try {
+                                    startService(stopIntent)
+                                } catch (_: Exception) {
+                                    stopService(stopIntent)
+                                }
+                                result.success(true)
+                            }
+                            "triggerBackgroundListen" -> {
+                                val triggerIntent = Intent(this, WakeWordForegroundService::class.java).apply {
+                                    action = WakeWordForegroundService.ACTION_TRIGGER_LISTEN
+                                }
+                                try {
+                                    startService(triggerIntent)
+                                    result.success(true)
+                                } catch (e: Exception) {
+                                    result.success(false)
+                                }
+                            }
+                            "getBackgroundWakeWordState" -> result.success(
+                                mapOf(
+                                    "enabled" to WakeWordForegroundService.isEnabledPref(this),
+                                    "running" to WakeWordForegroundService.isRunning,
+                                    "state" to WakeWordForegroundService.lastState,
+                                    "message" to WakeWordForegroundService.lastMessage
+                                )
+                            )
+                            "isIgnoringBatteryOptimizations" -> {
+                                val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+                                val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    pm.isIgnoringBatteryOptimizations(packageName)
+                                } else {
+                                    true
+                                }
+                                result.success(ignoring)
+                            }
+                            "requestIgnoreBatteryOptimizations" -> {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    val intent = Intent(
+                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        Uri.parse("package:$packageName")
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    startActivity(intent)
+                                }
+                                result.success(true)
+                            }
+                            "canDrawOverlays" -> {
+                                val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                                    Settings.canDrawOverlays(this)
+                                result.success(allowed)
+                            }
+                            "requestOverlayPermission" -> {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    val intent = Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:$packageName")
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    startActivity(intent)
+                                }
+                                result.success(true)
+                            }
                             else -> result.notImplemented()
                         }
                     } catch (e: Exception) {
@@ -201,6 +300,25 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+        WakeWordForegroundService.eventListener = { state, message ->
+            runOnUiThread {
+                wakeBgEventSink?.success(
+                    mapOf("state" to state, "text" to message)
+                )
+            }
+        }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, wakeBgEventsName)
+            .setStreamHandler(
+                object : EventChannel.StreamHandler {
+                    override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                        wakeBgEventSink = events
+                    }
+
+                    override fun onCancel(arguments: Any?) {
+                        wakeBgEventSink = null
+                    }
+                }
+            )
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, voiceEventsName)
             .setStreamHandler(
                 object : EventChannel.StreamHandler {
@@ -213,6 +331,45 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             )
+    }
+
+    private var pendingBgArgs: Any? = null
+
+    private fun handleStartBackgroundWakeWord(args: Any?, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= 23 &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingBgArgs = args
+            pendingPermissionResult = result
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_BG_MIC_PERM)
+            return
+        }
+        startBackgroundWakeWordInternal(args, result)
+    }
+
+    private fun startBackgroundWakeWordInternal(args: Any?, result: MethodChannel.Result) {
+        val map = args as? Map<*, *> ?: emptyMap<String, Any>()
+        val intent = Intent(this, WakeWordForegroundService::class.java).apply {
+            action = WakeWordForegroundService.ACTION_START
+            putExtra(WakeWordForegroundService.EXTRA_BASE_URL, map["baseUrl"]?.toString() ?: "")
+            putExtra(WakeWordForegroundService.EXTRA_API_TOKEN, map["apiToken"]?.toString() ?: "")
+            putExtra(WakeWordForegroundService.EXTRA_WAKE_PHRASE, map["wakePhrase"]?.toString() ?: "Hey Lite")
+            putExtra(WakeWordForegroundService.EXTRA_THRESHOLD, (map["threshold"] as? Number)?.toDouble() ?: 0.5)
+            putExtra(WakeWordForegroundService.EXTRA_SILENCE_MS, (map["silenceTimeoutMs"] as? Number)?.toInt() ?: 1500)
+            putExtra(WakeWordForegroundService.EXTRA_TTS_ENABLED, map["ttsEnabled"] as? Boolean ?: true)
+            putExtra(WakeWordForegroundService.EXTRA_SPEECH_SPEED, (map["speechSpeed"] as? Number)?.toDouble() ?: 1.0)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+            result.success(true)
+        } catch (e: Exception) {
+            android.util.Log.e("LiteAgentVoice", "startBackgroundWakeWord failed: ${e.message}")
+            result.error("BG_WAKE_FAILED", e.message, null)
+        }
     }
 
     private fun handleStartListening(result: MethodChannel.Result) {
@@ -263,6 +420,8 @@ class MainActivity : FlutterActivity() {
         override fun onEndOfSpeech() {}
 
         override fun onError(error: Int) {
+            android.util.Log.w("LiteAgentVoice", "SpeechRecognizer error=$error")
+            destroyRecognizer()
             sendVoiceEvent("error", "speech_error_$error")
         }
 
@@ -397,6 +556,23 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_BG_MIC_PERM) {
+            val pending = pendingPermissionResult
+            val args = pendingBgArgs
+            pendingPermissionResult = null
+            pendingBgArgs = null
+            if (pending != null) {
+                if (grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+                ) {
+                    startBackgroundWakeWordInternal(args, pending)
+                } else {
+                    sendVoiceEvent("error", "permission_denied")
+                    pending.success(false)
+                }
+            }
+            return
+        }
         if (requestCode == REQ_RECORD_AUDIO) {
             val pending = pendingPermissionResult
             pendingPermissionResult = null
@@ -414,12 +590,15 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        WakeWordForegroundService.eventListener = null
         pendingPermissionResult?.success(false)
         pendingPermissionResult = null
+        pendingBgArgs = null
         destroyRecognizer()
         shutdownTts()
         voiceChannel = null
         voiceEventSink = null
+        wakeBgEventSink = null
         super.onDestroy()
     }
 }

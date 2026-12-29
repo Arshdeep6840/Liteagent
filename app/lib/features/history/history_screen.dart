@@ -31,6 +31,7 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryScreenState extends State<HistoryScreen> {
   final _searchCtrl = TextEditingController();
   String _query = '';
+  String _filter = 'All';
   String? _error;
 
   @override
@@ -83,6 +84,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final q = _query.trim().toLowerCase();
     final filtered = widget.sessions.where((s) {
+      final bucket = _bucketFor(s);
+      if (_filter != 'All' && bucket != _filter) return false;
       if (q.isEmpty) return true;
       return '${s['title'] ?? ''}'.toLowerCase().contains(q);
     }).toList();
@@ -96,120 +99,204 @@ class _HistoryScreenState extends State<HistoryScreen> {
       grouped[_bucketFor(s)]!.add(s);
     }
 
+    const chipColors = [
+      Color(0xFF3B82F6),
+      Color(0xFF8B5CF6),
+      Color(0xFF06B6D4),
+      Color(0xFF10B981),
+    ];
+
     return Scaffold(
+      backgroundColor: const Color(0xFF0C102E),
       appBar: AppBar(
-        title: const Text('History'),
+        backgroundColor: Colors.transparent,
+        title: const Text('History', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
         actions: [
           IconButton(
             tooltip: 'New chat',
-            icon: const Icon(Icons.add_comment_outlined),
+            icon: const Icon(Icons.add_comment_outlined, color: Colors.white),
             onPressed: widget.onNewChat,
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          setState(() => _error = null);
-          try {
-            await widget.onRefresh();
-          } catch (e) {
-            if (mounted) setState(() => _error = 'Could not load history: $e');
-          }
-        },
-        child: ListView(
-          padding: const EdgeInsets.all(LiteAgentTokens.lg),
-          children: [
-            TextField(
-              controller: _searchCtrl,
-              decoration: InputDecoration(
-                hintText: 'Search conversations…',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Clear search',
-                        icon: const Icon(Icons.close),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
-              ),
-              onChanged: (v) => setState(() => _query = v),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: LiteAgentTokens.md),
-              ErrorBannerView(message: _error!, onRetry: widget.onRefresh),
-            ],
-            const SizedBox(height: LiteAgentTokens.md),
-            if (filtered.isEmpty)
-              EmptyStateView(
-                icon: Icons.chat_bubble_outline,
-                title: _query.isEmpty ? 'No conversations yet' : 'No matching chats',
-                subtitle: _query.isEmpty
-                    ? 'Start a chat to build your conversation history.'
-                    : 'Try a different search keyword.',
-                action: FilledButton.icon(
-                  onPressed: widget.onNewChat,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('New Chat'),
-                ),
-              )
-            else
-              for (final entry in grouped.entries)
-                if (entry.value.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
-                    child: Text(
-                      entry.key,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF141B4D), Color(0xFF0C102E), Color(0xFF090D24)],
+          ),
+        ),
+        child: RefreshIndicator(
+          onRefresh: () async {
+            setState(() => _error = null);
+            try {
+              await widget.onRefresh();
+            } catch (e) {
+              if (mounted) setState(() => _error = 'Could not load history: $e');
+            }
+          },
+          child: ListView(
+            padding: const EdgeInsets.all(LiteAgentTokens.lg),
+            children: [
+              // Filter pills matching mockup ("All", "Today", "Yesterday", "Earlier")
+              SizedBox(
+                height: 36,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final label in const ['All', 'Today', 'Yesterday', 'Earlier'])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(label),
+                          selected: _filter == label,
+                          onSelected: (_) => setState(() => _filter = label),
+                          selectedColor: const Color(0xFF4F6EF7),
+                          backgroundColor: Colors.white.withValues(alpha: 0.08),
+                          labelStyle: TextStyle(
+                            color: _filter == label ? Colors.white : Colors.white70,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12.5,
                           ),
-                    ),
-                  ),
-                  for (final s in entry.value)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Card(
-                        child: ListTile(
-                          selected: '${s['id']}' == widget.activeSessionId,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(LiteAgentTokens.radiusLg),
+                            borderRadius: BorderRadius.circular(999),
+                            side: BorderSide(
+                              color: _filter == label
+                                  ? Colors.transparent
+                                  : Colors.white.withValues(alpha: 0.14),
+                            ),
                           ),
-                          leading: const Icon(Icons.chat_bubble_outline, size: 20),
-                          title: Text(
-                            '${s['title'] ?? 'New Session'}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '${s['active_model'] ?? ''}',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          trailing: PopupMenuButton<String>(
-                            tooltip: 'Conversation options',
-                            onSelected: (val) {
-                              if (val == 'open') widget.onSelectSession('${s['id']}');
-                              if (val == 'delete') _deleteSession(s);
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(value: 'open', child: Text('Open')),
-                              PopupMenuItem(
-                                value: 'delete',
-                                child: Text(
-                                  'Delete',
-                                  style: TextStyle(color: LiteAgentTokens.danger),
-                                ),
-                              ),
-                            ],
-                          ),
-                          onTap: () => widget.onSelectSession('${s['id']}'),
+                          showCheckmark: false,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _searchCtrl,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText: 'Search conversations…',
+                  hintStyle: const TextStyle(color: Colors.white54),
+                  filled: true,
+                  fillColor: Colors.white.withValues(alpha: 0.08),
+                  prefixIcon: const Icon(Icons.search, color: Colors.white70),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+                  ),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close, color: Colors.white70),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        ),
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: LiteAgentTokens.md),
+                ErrorBannerView(message: _error!, onRetry: widget.onRefresh),
+              ],
+              const SizedBox(height: LiteAgentTokens.md),
+              if (filtered.isEmpty)
+                EmptyStateView(
+                  icon: Icons.chat_bubble_outline,
+                  title: _query.isEmpty ? 'No conversations yet' : 'No matching chats',
+                  subtitle: _query.isEmpty
+                      ? 'Start a chat to build your conversation history.'
+                      : 'Try a different search keyword.',
+                  action: FilledButton.icon(
+                    onPressed: widget.onNewChat,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('New Chat'),
+                  ),
+                )
+              else
+                for (final entry in grouped.entries)
+                  if (entry.value.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
+                      child: Text(
+                        entry.key,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
+                          color: Colors.white60,
                         ),
                       ),
                     ),
-                ],
-          ],
+                    for (var i = 0; i < entry.value.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1A2256).withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: '${entry.value[i]['id']}' == widget.activeSessionId
+                                  ? const Color(0xFF60A5FA)
+                                  : Colors.white.withValues(alpha: 0.12),
+                            ),
+                          ),
+                          child: ListTile(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            leading: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: chipColors[i % chipColors.length],
+                              ),
+                              child: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 19),
+                            ),
+                            title: Text(
+                              '${entry.value[i]['title'] ?? 'New Session'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              '${entry.value[i]['active_model'] ?? ''}',
+                              style: const TextStyle(fontSize: 12, color: Colors.white60),
+                            ),
+                            trailing: PopupMenuButton<String>(
+                              tooltip: 'Conversation options',
+                              icon: const Icon(Icons.chevron_right_rounded, color: Colors.white70),
+                              onSelected: (val) {
+                                if (val == 'open') widget.onSelectSession('${entry.value[i]['id']}');
+                                if (val == 'delete') _deleteSession(entry.value[i]);
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'open', child: Text('Open')),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text(
+                                    'Delete',
+                                    style: TextStyle(color: LiteAgentTokens.danger),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            onTap: () => widget.onSelectSession('${entry.value[i]['id']}'),
+                          ),
+                        ),
+                      ),
+                  ],
+            ],
+          ),
         ),
       ),
     );

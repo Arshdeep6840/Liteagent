@@ -312,6 +312,7 @@ async def _migrate_v3_admin(conn: aiosqlite.Connection) -> None:
             ),
             base_url TEXT NOT NULL,
             api_key_masked TEXT NOT NULL DEFAULT '',
+            api_key_encrypted TEXT NOT NULL DEFAULT '',
             enabled INTEGER NOT NULL DEFAULT 1,
             priority INTEGER NOT NULL DEFAULT 10,
             notes TEXT NOT NULL DEFAULT '',
@@ -392,7 +393,7 @@ async def _migrate_v4_user_tokens(conn: aiosqlite.Connection) -> None:
     )
 
 
-<<<<<<< HEAD
+
 async def _migrate_v5_permissions(conn: aiosqlite.Connection) -> None:
     """Add per-user tool permissions, category defaults, master disable, and audit log."""
     await conn.execute(
@@ -403,101 +404,11 @@ async def _migrate_v5_permissions(conn: aiosqlite.Connection) -> None:
             mode TEXT NOT NULL CHECK (mode IN ('always_allow', 'ask_me', 'always_reject')),
             updated_at TEXT NOT NULL,
             PRIMARY KEY (owner_id, tool_name)
-=======
-async def _add_column_if_missing(
-    conn: aiosqlite.Connection,
-    table: str,
-    column: str,
-    ddl: str,
-) -> None:
-    """Add a column to an existing SQLite table when it is not already present."""
-    cols = {r[1] for r in await (await conn.execute(f"PRAGMA table_info({table});")).fetchall()}
-    if column not in cols:
-        await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl};")
-
-
-async def _migrate_v5_unified_sync_and_ai(conn: aiosqlite.Connection) -> None:
-    """Add cross-device sync metadata, tasks/reminders/preferences, tool registry, RAG contract."""
-    # --- Conversation/message sync metadata ---------------------------------
-    await _add_column_if_missing(conn, "sessions", "version", "INTEGER NOT NULL DEFAULT 1")
-    await _add_column_if_missing(conn, "sessions", "device_id", "TEXT NOT NULL DEFAULT ''")
-    await _add_column_if_missing(conn, "sessions", "deleted", "INTEGER NOT NULL DEFAULT 0")
-
-    await _add_column_if_missing(conn, "messages", "client_id", "TEXT")
-    await _add_column_if_missing(conn, "messages", "device_id", "TEXT NOT NULL DEFAULT 'server'")
-    await _add_column_if_missing(conn, "messages", "version", "INTEGER NOT NULL DEFAULT 1")
-    await _add_column_if_missing(conn, "messages", "updated_at", "TEXT")
-    await _add_column_if_missing(conn, "messages", "deleted", "INTEGER NOT NULL DEFAULT 0")
-    await conn.execute("UPDATE messages SET client_id = 'msg-' || id WHERE client_id IS NULL;")
-    await conn.execute("UPDATE messages SET updated_at = created_at WHERE updated_at IS NULL;")
-    await conn.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id ON messages(client_id);"
-    )
-    await conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_messages_session_updated "
-        "ON messages(session_id, updated_at);"
-    )
-
-    # --- Memories sync metadata ---------------------------------------------
-    await _add_column_if_missing(conn, "user_memories", "sync_id", "TEXT")
-    await _add_column_if_missing(
-        conn, "user_memories", "owner_id", "TEXT NOT NULL DEFAULT 'local-owner'"
-    )
-    await _add_column_if_missing(
-        conn, "user_memories", "device_id", "TEXT NOT NULL DEFAULT 'server'"
-    )
-    await _add_column_if_missing(conn, "user_memories", "version", "INTEGER NOT NULL DEFAULT 1")
-    await _add_column_if_missing(conn, "user_memories", "deleted", "INTEGER NOT NULL DEFAULT 0")
-    await conn.execute("UPDATE user_memories SET sync_id = 'memory-' || id WHERE sync_id IS NULL;")
-    await conn.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_sync_id ON user_memories(sync_id);"
-    )
-
-    # --- RAG document embedding contract + sync metadata -------------------
-    await _add_column_if_missing(
-        conn, "documents", "owner_id", "TEXT NOT NULL DEFAULT 'local-owner'"
-    )
-    await _add_column_if_missing(conn, "documents", "version", "INTEGER NOT NULL DEFAULT 1")
-    await _add_column_if_missing(conn, "documents", "device_id", "TEXT NOT NULL DEFAULT 'server'")
-    await _add_column_if_missing(conn, "documents", "updated_at", "TEXT")
-    await _add_column_if_missing(conn, "documents", "deleted", "INTEGER NOT NULL DEFAULT 0")
-    await _add_column_if_missing(conn, "documents", "embedding_model", "TEXT NOT NULL DEFAULT ''")
-    await _add_column_if_missing(conn, "documents", "embedding_dim", "INTEGER NOT NULL DEFAULT 0")
-    await _add_column_if_missing(conn, "documents", "embedding_version", "TEXT NOT NULL DEFAULT ''")
-    await conn.execute("UPDATE documents SET updated_at = indexed_at WHERE updated_at IS NULL;")
-
-    await conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS embedding_contract (
-            id INTEGER PRIMARY KEY CHECK(id = 1),
-            model TEXT NOT NULL,
-            dim INTEGER NOT NULL CHECK(dim >= 1 AND dim <= 8192),
-            version TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        """
-    )
-
-    # --- User preferences, tasks, reminders --------------------------------
-    await conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS user_preferences (
-            owner_id TEXT NOT NULL,
-            key TEXT NOT NULL,
-            value_json TEXT NOT NULL,
-            device_id TEXT NOT NULL DEFAULT '',
-            version INTEGER NOT NULL DEFAULT 1,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            deleted INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (owner_id, key)
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         );
         """
     )
     await conn.execute(
         """
-<<<<<<< HEAD
         CREATE TABLE IF NOT EXISTS category_permissions (
             owner_id TEXT NOT NULL,
             category TEXT NOT NULL,
@@ -710,7 +621,133 @@ async def _migrate_v8_notifications(conn: aiosqlite.Connection) -> None:
             last_error TEXT,
             next_retry_at TEXT,
             created_at TEXT NOT NULL,
-=======
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_notification_deliveries_retry
+        ON notification_deliveries(status, next_retry_at);
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_notification_deliveries_user
+        ON notification_deliveries(user_id, created_at DESC);
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS approval_decisions (
+            approval_id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            decision TEXT NOT NULL,
+            nonce TEXT,
+            decided_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_decisions_nonce
+        ON approval_decisions(nonce)
+        WHERE nonce IS NOT NULL AND nonce != '';
+        """
+    )
+
+async def _add_column_if_missing(
+    conn: aiosqlite.Connection,
+    table: str,
+    column: str,
+    ddl: str,
+) -> None:
+    """Add a column to an existing SQLite table when it is not already present."""
+    cols = {r[1] for r in await (await conn.execute(f"PRAGMA table_info({table});")).fetchall()}
+    if column not in cols:
+        await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl};")
+
+
+async def _migrate_v9_unified_sync_and_ai(conn: aiosqlite.Connection) -> None:
+    """Add cross-device sync metadata, tasks/reminders/preferences, tool registry, RAG contract."""
+    # --- Conversation/message sync metadata ---------------------------------
+    await _add_column_if_missing(conn, "sessions", "version", "INTEGER NOT NULL DEFAULT 1")
+    await _add_column_if_missing(conn, "sessions", "device_id", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(conn, "sessions", "deleted", "INTEGER NOT NULL DEFAULT 0")
+
+    await _add_column_if_missing(conn, "messages", "client_id", "TEXT")
+    await _add_column_if_missing(conn, "messages", "device_id", "TEXT NOT NULL DEFAULT 'server'")
+    await _add_column_if_missing(conn, "messages", "version", "INTEGER NOT NULL DEFAULT 1")
+    await _add_column_if_missing(conn, "messages", "updated_at", "TEXT")
+    await _add_column_if_missing(conn, "messages", "deleted", "INTEGER NOT NULL DEFAULT 0")
+    await conn.execute("UPDATE messages SET client_id = 'msg-' || id WHERE client_id IS NULL;")
+    await conn.execute("UPDATE messages SET updated_at = created_at WHERE updated_at IS NULL;")
+    await conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id ON messages(client_id);"
+    )
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_messages_session_updated "
+        "ON messages(session_id, updated_at);"
+    )
+
+    # --- Memories sync metadata ---------------------------------------------
+    await _add_column_if_missing(conn, "user_memories", "sync_id", "TEXT")
+    await _add_column_if_missing(
+        conn, "user_memories", "owner_id", "TEXT NOT NULL DEFAULT 'local-owner'"
+    )
+    await _add_column_if_missing(
+        conn, "user_memories", "device_id", "TEXT NOT NULL DEFAULT 'server'"
+    )
+    await _add_column_if_missing(conn, "user_memories", "version", "INTEGER NOT NULL DEFAULT 1")
+    await _add_column_if_missing(conn, "user_memories", "deleted", "INTEGER NOT NULL DEFAULT 0")
+    await conn.execute("UPDATE user_memories SET sync_id = 'memory-' || id WHERE sync_id IS NULL;")
+    await conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_sync_id ON user_memories(sync_id);"
+    )
+
+    # --- RAG document embedding contract + sync metadata -------------------
+    await _add_column_if_missing(
+        conn, "documents", "owner_id", "TEXT NOT NULL DEFAULT 'local-owner'"
+    )
+    await _add_column_if_missing(conn, "documents", "version", "INTEGER NOT NULL DEFAULT 1")
+    await _add_column_if_missing(conn, "documents", "device_id", "TEXT NOT NULL DEFAULT 'server'")
+    await _add_column_if_missing(conn, "documents", "updated_at", "TEXT")
+    await _add_column_if_missing(conn, "documents", "deleted", "INTEGER NOT NULL DEFAULT 0")
+    await _add_column_if_missing(conn, "documents", "embedding_model", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(conn, "documents", "embedding_dim", "INTEGER NOT NULL DEFAULT 0")
+    await _add_column_if_missing(conn, "documents", "embedding_version", "TEXT NOT NULL DEFAULT ''")
+    await conn.execute("UPDATE documents SET updated_at = indexed_at WHERE updated_at IS NULL;")
+
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS embedding_contract (
+            id INTEGER PRIMARY KEY CHECK(id = 1),
+            model TEXT NOT NULL,
+            dim INTEGER NOT NULL CHECK(dim >= 1 AND dim <= 8192),
+            version TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+
+    # --- User preferences, tasks, reminders --------------------------------
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            owner_id TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value_json TEXT NOT NULL,
+            device_id TEXT NOT NULL DEFAULT '',
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (owner_id, key)
+        );
+        """
+    )
+    await conn.execute(
+        """
         CREATE TABLE IF NOT EXISTS tasks (
             id TEXT PRIMARY KEY,
             owner_id TEXT NOT NULL DEFAULT 'local-owner',
@@ -773,33 +810,12 @@ async def _migrate_v8_notifications(conn: aiosqlite.Connection) -> None:
             source TEXT NOT NULL DEFAULT 'builtin',
             enabled INTEGER NOT NULL DEFAULT 1,
             version INTEGER NOT NULL DEFAULT 1,
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
             updated_at TEXT NOT NULL
         );
         """
     )
     await conn.execute(
         """
-<<<<<<< HEAD
-        CREATE INDEX IF NOT EXISTS idx_notification_deliveries_retry
-        ON notification_deliveries(status, next_retry_at);
-        """
-    )
-    await conn.execute(
-        """
-        CREATE INDEX IF NOT EXISTS idx_notification_deliveries_user
-        ON notification_deliveries(user_id, created_at DESC);
-        """
-    )
-    await conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS approval_decisions (
-            approval_id TEXT PRIMARY KEY,
-            owner_id TEXT NOT NULL,
-            decision TEXT NOT NULL,
-            nonce TEXT,
-            decided_at TEXT NOT NULL
-=======
         CREATE TABLE IF NOT EXISTS tool_executions (
             id TEXT PRIMARY KEY,
             owner_id TEXT NOT NULL DEFAULT 'local-owner',
@@ -821,17 +837,11 @@ async def _migrate_v8_notifications(conn: aiosqlite.Connection) -> None:
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             version INTEGER NOT NULL DEFAULT 1
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         );
         """
     )
     await conn.execute(
         """
-<<<<<<< HEAD
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_decisions_nonce
-        ON approval_decisions(nonce)
-        WHERE nonce IS NOT NULL AND nonce != '';
-=======
         CREATE UNIQUE INDEX IF NOT EXISTS idx_tool_exec_idempotency
         ON tool_executions(owner_id, tool_name, idempotency_key)
         WHERE idempotency_key IS NOT NULL;
@@ -879,9 +889,19 @@ async def _migrate_v8_notifications(conn: aiosqlite.Connection) -> None:
             created_at TEXT NOT NULL,
             PRIMARY KEY (owner_id, device_id, request_key)
         );
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         """
     )
+
+
+async def _migrate_v10_provider_secrets(conn: aiosqlite.Connection) -> None:
+    """Add encrypted-at-rest API key column to provider_configurations."""
+    cur = await conn.execute("PRAGMA table_info(provider_configurations);")
+    cols = {r[1] for r in await cur.fetchall()}
+    if "api_key_encrypted" not in cols:
+        await conn.execute(
+            "ALTER TABLE provider_configurations "
+            "ADD COLUMN api_key_encrypted TEXT NOT NULL DEFAULT '';"
+        )
 
 
 MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
@@ -890,14 +910,12 @@ MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (2, _migrate_v2_device_control),
     (3, _migrate_v3_admin),
     (4, _migrate_v4_user_tokens),
-<<<<<<< HEAD
     (5, _migrate_v5_permissions),
     (6, _migrate_v6_developer_profile),
     (7, _migrate_v7_voice_settings),
     (8, _migrate_v8_notifications),
-=======
-    (5, _migrate_v5_unified_sync_and_ai),
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
+    (9, _migrate_v9_unified_sync_and_ai),
+    (10, _migrate_v10_provider_secrets),
 ]
 
 
@@ -2847,13 +2865,21 @@ class Database:
                 await conn.execute(
                     """
                     SELECT id, name, provider_type, base_url, api_key_masked,
+                           (api_key_encrypted != '') AS has_api_key,
                            enabled, priority, notes, created_at, updated_at
                     FROM provider_configurations
                     ORDER BY priority ASC, name ASC;
                     """
                 )
             ).fetchall()
-        return [{**dict(r), "enabled": bool(r["enabled"])} for r in rows]
+        return [
+            {
+                **dict(r),
+                "enabled": bool(r["enabled"]),
+                "has_api_key": bool(r["has_api_key"]),
+            }
+            for r in rows
+        ]
 
     async def get_provider(self, provider_id: str) -> dict[str, Any] | None:
         async with self.connect() as conn:
@@ -2861,13 +2887,71 @@ class Database:
                 await conn.execute(
                     """
                     SELECT id, name, provider_type, base_url, api_key_masked,
+                           (api_key_encrypted != '') AS has_api_key,
                            enabled, priority, notes, created_at, updated_at
                     FROM provider_configurations WHERE id = ?;
                     """,
                     (provider_id,),
                 )
             ).fetchone()
+        return (
+            {
+                **dict(row),
+                "enabled": bool(row["enabled"]),
+                "has_api_key": bool(row["has_api_key"]),
+            }
+            if row
+            else None
+        )
+
+    async def get_provider_with_secret(self, provider_id: str) -> dict[str, Any] | None:
+        """Internal-only lookup including api_key_encrypted (never return via REST)."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT id, name, provider_type, base_url, api_key_masked,
+                           api_key_encrypted, enabled, priority, notes, created_at, updated_at
+                    FROM provider_configurations WHERE id = ?;
+                    """,
+                    (provider_id,),
+                )
+            ).fetchone()
         return {**dict(row), "enabled": bool(row["enabled"])} if row else None
+
+    async def list_enabled_providers_with_secrets(self) -> list[dict[str, Any]]:
+        """Internal-only list of enabled providers with encrypted keys for routing/discovery."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT id, name, provider_type, base_url, api_key_masked,
+                           api_key_encrypted, enabled, priority, notes, created_at, updated_at
+                    FROM provider_configurations
+                    WHERE enabled = 1
+                    ORDER BY priority ASC, name ASC;
+                    """
+                )
+            ).fetchall()
+        return [{**dict(r), "enabled": bool(r["enabled"])} for r in rows]
+
+    async def resolve_model_provider(self, model_name: str) -> dict[str, Any] | None:
+        """Resolve an enabled model configuration bound to an enabled provider."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT p.id, p.name, p.provider_type, p.base_url,
+                           p.api_key_encrypted, m.name AS model_name
+                    FROM model_configurations m
+                    JOIN provider_configurations p ON p.id = m.provider_id
+                    WHERE m.name = ? AND m.enabled = 1 AND p.enabled = 1
+                    LIMIT 1;
+                    """,
+                    (model_name,),
+                )
+            ).fetchone()
+        return dict(row) if row else None
 
     async def create_provider(
         self,
@@ -2876,6 +2960,7 @@ class Database:
         provider_type: str,
         base_url: str,
         api_key_masked: str = "",
+        api_key_encrypted: str = "",
         enabled: bool = True,
         priority: int = 10,
         notes: str = "",
@@ -2887,8 +2972,8 @@ class Database:
                 """
                 INSERT INTO provider_configurations (
                     id, name, provider_type, base_url, api_key_masked,
-                    enabled, priority, notes, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    api_key_encrypted, enabled, priority, notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (
                     pid,
@@ -2896,6 +2981,7 @@ class Database:
                     provider_type,
                     base_url.strip(),
                     api_key_masked,
+                    api_key_encrypted,
                     1 if enabled else 0,
                     priority,
                     notes,
@@ -2910,6 +2996,7 @@ class Database:
             "provider_type": provider_type,
             "base_url": base_url.strip(),
             "api_key_masked": api_key_masked,
+            "has_api_key": bool(api_key_encrypted),
             "enabled": enabled,
             "priority": priority,
             "notes": notes,
@@ -2923,6 +3010,7 @@ class Database:
         *,
         base_url: str | None = None,
         api_key_masked: str | None = None,
+        api_key_encrypted: str | None = None,
         enabled: bool | None = None,
         priority: int | None = None,
         notes: str | None = None,
@@ -2936,6 +3024,9 @@ class Database:
         if api_key_masked is not None:
             sets.append("api_key_masked = ?")
             params.append(api_key_masked)
+        if api_key_encrypted is not None:
+            sets.append("api_key_encrypted = ?")
+            params.append(api_key_encrypted)
         if enabled is not None:
             sets.append("enabled = ?")
             params.append(1 if enabled else 0)
@@ -3424,172 +3515,6 @@ class Database:
             ).fetchone()
             return int(row[0]) if row else 0
 
-<<<<<<< HEAD
-    # --- Per-User Tool Permissions & Approval Audit (v5) ---
-
-    async def get_tool_permissions(self, owner_id: str) -> dict[str, str]:
-        """Return explicit tool_name -> mode overrides for one owner."""
-        async with self.connect() as conn:
-            rows = await (
-                await conn.execute(
-                    "SELECT tool_name, mode FROM tool_permissions WHERE owner_id = ?;",
-                    (owner_id,),
-                )
-            ).fetchall()
-            return {str(r[0]): str(r[1]) for r in rows}
-
-    async def set_tool_permission(self, owner_id: str, tool_name: str, mode: str) -> None:
-        """Persist an explicit per-user tool permission override."""
-        now = utc_now_iso()
-        async with self.connect() as conn:
-            await conn.execute(
-                """
-                INSERT INTO tool_permissions (owner_id, tool_name, mode, updated_at)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(owner_id, tool_name) DO UPDATE SET
-                    mode = excluded.mode,
-                    updated_at = excluded.updated_at;
-                """,
-                (owner_id, tool_name, mode, now),
-            )
-            await conn.commit()
-
-    async def delete_tool_permission(self, owner_id: str, tool_name: str) -> None:
-        """Remove an explicit per-tool override so category/default applies."""
-        async with self.connect() as conn:
-            await conn.execute(
-                "DELETE FROM tool_permissions WHERE owner_id = ? AND tool_name = ?;",
-                (owner_id, tool_name),
-            )
-            await conn.commit()
-
-    async def get_category_permissions(self, owner_id: str) -> dict[str, str]:
-        """Return category -> default mode mappings for one owner."""
-        async with self.connect() as conn:
-            rows = await (
-                await conn.execute(
-                    "SELECT category, mode FROM category_permissions WHERE owner_id = ?;",
-                    (owner_id,),
-                )
-            ).fetchall()
-            return {str(r[0]): str(r[1]) for r in rows}
-
-    async def set_category_permission(self, owner_id: str, category: str, mode: str) -> None:
-        """Persist a category-level default (does not touch individual tool overrides)."""
-        now = utc_now_iso()
-        async with self.connect() as conn:
-            await conn.execute(
-                """
-                INSERT INTO category_permissions (owner_id, category, mode, updated_at)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(owner_id, category) DO UPDATE SET
-                    mode = excluded.mode,
-                    updated_at = excluded.updated_at;
-                """,
-                (owner_id, category, mode, now),
-            )
-            await conn.commit()
-
-    async def reset_user_permissions(self, owner_id: str) -> None:
-        """Clear all explicit tool and category overrides for one owner."""
-        async with self.connect() as conn:
-            await conn.execute("DELETE FROM tool_permissions WHERE owner_id = ?;", (owner_id,))
-            await conn.execute(
-                "DELETE FROM category_permissions WHERE owner_id = ?;", (owner_id,)
-            )
-            await conn.commit()
-
-    async def get_user_tools_disabled(self, owner_id: str) -> bool:
-        """Check whether this user disabled all tool execution."""
-        async with self.connect() as conn:
-            row = await (
-                await conn.execute(
-                    "SELECT tools_disabled FROM user_tool_controls WHERE owner_id = ?;",
-                    (owner_id,),
-                )
-            ).fetchone()
-            return bool(row[0]) if row else False
-
-    async def set_user_tools_disabled(self, owner_id: str, disabled: bool) -> None:
-        """Toggle master tool execution disable switch for one owner."""
-        now = utc_now_iso()
-        async with self.connect() as conn:
-            await conn.execute(
-                """
-                INSERT INTO user_tool_controls (owner_id, tools_disabled, updated_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT(owner_id) DO UPDATE SET
-                    tools_disabled = excluded.tools_disabled,
-                    updated_at = excluded.updated_at;
-                """,
-                (owner_id, 1 if disabled else 0, now),
-            )
-            await conn.commit()
-
-    async def log_permission_change(
-        self,
-        *,
-        owner_id: str,
-        action: str,
-        target: str,
-        old_mode: str | None = None,
-        new_mode: str | None = None,
-    ) -> str:
-        """Record a permission configuration change in permission_audit_log."""
-        entry_id = str(uuid4())
-        now = utc_now_iso()
-        async with self.connect() as conn:
-            await conn.execute(
-                """
-                INSERT INTO permission_audit_log (
-                    id, owner_id, action, target, old_mode, new_mode, created_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?);
-                """,
-                (entry_id, owner_id, action, target, old_mode, new_mode, now),
-            )
-            await conn.commit()
-        return entry_id
-
-    async def list_permission_audit_log(
-        self,
-        owner_id: str,
-        limit: int = 50,
-    ) -> list[dict[str, Any]]:
-        """List recent permission changes for one owner."""
-        async with self.connect() as conn:
-            rows = await (
-                await conn.execute(
-                    """
-                    SELECT id, owner_id, action, target, old_mode, new_mode, created_at
-                    FROM permission_audit_log
-                    WHERE owner_id = ?
-                    ORDER BY created_at DESC
-                    LIMIT ?;
-                    """,
-                    (owner_id, limit),
-                )
-            ).fetchall()
-            return [dict(r) for r in rows]
-
-    async def get_last_tool_execution_times(self, owner_id: str) -> dict[str, str]:
-        """Return tool_name -> most recent execution timestamp scoped to owner sessions."""
-        async with self.connect() as conn:
-            rows = await (
-                await conn.execute(
-                    """
-                    SELECT a.tool_name, MAX(a.created_at) AS last_used
-                    FROM tool_audit_log a
-                    JOIN task_runs t ON t.id = a.task_run_id
-                    JOIN sessions s ON s.id = t.session_id
-                    WHERE s.owner_id = ?
-                    GROUP BY a.tool_name;
-                    """,
-                    (owner_id,),
-                )
-            ).fetchall()
-            return {str(r[0]): str(r[1]) for r in rows if r[1]}
-
     # --- Global Developer Profile / My Identity (v6) ---
 
     async def get_developer_profile_row(self, profile_id: str = "default") -> dict[str, Any] | None:
@@ -3599,35 +3524,10 @@ class Database:
                 await conn.execute(
                     "SELECT * FROM developer_profile WHERE id = ?;",
                     (profile_id,),
-=======
-    # ------------------------------------------------------------------
-    # Unified cross-device data layer: preferences, tasks, reminders
-    # ------------------------------------------------------------------
-
-    async def list_preferences(self, owner_id: str) -> list[dict[str, Any]]:
-        """List active key/value preferences for an owner."""
-        async with self.connect() as conn:
-            cursor = await conn.execute(
-                "SELECT * FROM user_preferences WHERE owner_id = ? AND deleted = 0 "
-                "ORDER BY key ASC;",
-                (owner_id,),
-            )
-            return [dict(r) for r in await cursor.fetchall()]
-
-    async def get_preference(self, owner_id: str, key: str) -> dict[str, Any] | None:
-        """Fetch one active preference by owner and key."""
-        async with self.connect() as conn:
-            row = await (
-                await conn.execute(
-                    "SELECT * FROM user_preferences "
-                    "WHERE owner_id = ? AND key = ? AND deleted = 0;",
-                    (owner_id, key),
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
                 )
             ).fetchone()
             return dict(row) if row else None
 
-<<<<<<< HEAD
     async def upsert_developer_profile(
         self,
         data: dict[str, Any],
@@ -4226,79 +4126,10 @@ class Database:
     ) -> dict[str, Any]:
         """Insert a delivery attempt record for a notification channel/device."""
         delivery_id = str(uuid4())
-=======
-    async def set_preference(
-        self,
-        owner_id: str,
-        key: str,
-        value_json: str,
-        *,
-        device_id: str = "server",
-    ) -> dict[str, Any]:
-        """Create or update an owner preference with optimistic version bump."""
         now = utc_now_iso()
         async with self.connect() as conn:
             await conn.execute(
                 """
-                INSERT INTO user_preferences (
-                    owner_id, key, value_json, device_id, version,
-                    created_at, updated_at, deleted
-                )
-                VALUES (?, ?, ?, ?, 1, ?, ?, 0)
-                ON CONFLICT(owner_id, key) DO UPDATE SET
-                    value_json = excluded.value_json,
-                    device_id = excluded.device_id,
-                    version = user_preferences.version + 1,
-                    updated_at = excluded.updated_at,
-                    deleted = 0;
-                """,
-                (owner_id, key, value_json, device_id, now, now),
-            )
-            await conn.commit()
-            row = await (
-                await conn.execute(
-                    "SELECT * FROM user_preferences WHERE owner_id = ? AND key = ?;",
-                    (owner_id, key),
-                )
-            ).fetchone()
-            return dict(row)  # type: ignore[arg-type]
-
-    async def delete_preference(self, owner_id: str, key: str) -> bool:
-        """Soft-delete an owner preference so deletion can sync across devices."""
-        now = utc_now_iso()
-        async with self.connect() as conn:
-            cur = await conn.execute(
-                """
-                UPDATE user_preferences
-                SET deleted = 1, version = version + 1, updated_at = ?
-                WHERE owner_id = ? AND key = ? AND deleted = 0;
-                """,
-                (now, owner_id, key),
-            )
-            await conn.commit()
-            return cur.rowcount > 0
-
-    async def create_task(
-        self,
-        *,
-        title: str,
-        details: str = "",
-        status: str = "pending",
-        priority: int = 2,
-        due_at: str | None = None,
-        session_id: str | None = None,
-        owner_id: str = "local-owner",
-        device_id: str = "server",
-        task_id: str | None = None,
-    ) -> dict[str, Any]:
-        """Persist a user task with stable UUID and sync metadata."""
-        tid = task_id or str(uuid4())
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
-        now = utc_now_iso()
-        async with self.connect() as conn:
-            await conn.execute(
-                """
-<<<<<<< HEAD
                 INSERT INTO notification_deliveries (
                     id, notification_id, user_id, device_id, channel, status,
                     attempts, last_error, next_retry_at, created_at, updated_at
@@ -4315,30 +4146,11 @@ class Database:
                     attempts,
                     last_error[:500] if last_error else None,
                     next_retry_at,
-=======
-                INSERT INTO tasks (
-                    id, owner_id, session_id, title, details, status, priority,
-                    due_at, device_id, version, created_at, updated_at, deleted
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0);
-                """,
-                (
-                    tid,
-                    owner_id,
-                    session_id,
-                    title,
-                    details,
-                    status,
-                    priority,
-                    due_at,
-                    device_id,
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
                     now,
                     now,
                 ),
             )
             await conn.commit()
-<<<<<<< HEAD
         return {
             "id": delivery_id,
             "notification_id": notification_id,
@@ -4449,7 +4261,110 @@ class Database:
                 (utc_now_iso(), device_id, user_id),
             )
             await conn.commit()
-=======
+
+    async def get_preference(self, owner_id: str, key: str) -> dict[str, Any] | None:
+        """Fetch one active preference by owner and key."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM user_preferences "
+                    "WHERE owner_id = ? AND key = ? AND deleted = 0;",
+                    (owner_id, key),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def set_preference(
+        self,
+        owner_id: str,
+        key: str,
+        value_json: str,
+        *,
+        device_id: str = "server",
+    ) -> dict[str, Any]:
+        """Create or update an owner preference with optimistic version bump."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO user_preferences (
+                    owner_id, key, value_json, device_id, version,
+                    created_at, updated_at, deleted
+                )
+                VALUES (?, ?, ?, ?, 1, ?, ?, 0)
+                ON CONFLICT(owner_id, key) DO UPDATE SET
+                    value_json = excluded.value_json,
+                    device_id = excluded.device_id,
+                    version = user_preferences.version + 1,
+                    updated_at = excluded.updated_at,
+                    deleted = 0;
+                """,
+                (owner_id, key, value_json, device_id, now, now),
+            )
+            await conn.commit()
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM user_preferences WHERE owner_id = ? AND key = ?;",
+                    (owner_id, key),
+                )
+            ).fetchone()
+            return dict(row)  # type: ignore[arg-type]
+
+    async def delete_preference(self, owner_id: str, key: str) -> bool:
+        """Soft-delete an owner preference so deletion can sync across devices."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                UPDATE user_preferences
+                SET deleted = 1, version = version + 1, updated_at = ?
+                WHERE owner_id = ? AND key = ? AND deleted = 0;
+                """,
+                (now, owner_id, key),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def create_task(
+        self,
+        *,
+        title: str,
+        details: str = "",
+        status: str = "pending",
+        priority: int = 2,
+        due_at: str | None = None,
+        session_id: str | None = None,
+        owner_id: str = "local-owner",
+        device_id: str = "server",
+        task_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist a user task with stable UUID and sync metadata."""
+        tid = task_id or str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO tasks (
+                    id, owner_id, session_id, title, details, status, priority,
+                    due_at, device_id, version, created_at, updated_at, deleted
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0);
+                """,
+                (
+                    tid,
+                    owner_id,
+                    session_id,
+                    title,
+                    details,
+                    status,
+                    priority,
+                    due_at,
+                    device_id,
+                    now,
+                    now,
+                ),
+            )
+            await conn.commit()
         return await self.get_task(tid)  # type: ignore[return-value]
 
     async def get_task(self, task_id: str) -> dict[str, Any] | None:
@@ -4892,4 +4807,176 @@ class Database:
             )
             await conn.commit()
         return await self.get_embedding_contract()  # type: ignore[return-value]
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
+
+    async def get_tool_permissions(self, owner_id: str) -> dict[str, str]:
+        """Return explicit tool_name -> mode overrides for one owner."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT tool_name, mode FROM tool_permissions WHERE owner_id = ?;",
+                    (owner_id,),
+                )
+            ).fetchall()
+            return {str(r[0]): str(r[1]) for r in rows}
+
+    async def set_tool_permission(self, owner_id: str, tool_name: str, mode: str) -> None:
+        """Persist an explicit per-user tool permission override."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO tool_permissions (owner_id, tool_name, mode, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(owner_id, tool_name) DO UPDATE SET
+                    mode = excluded.mode,
+                    updated_at = excluded.updated_at;
+                """,
+                (owner_id, tool_name, mode, now),
+            )
+            await conn.commit()
+
+    async def delete_tool_permission(self, owner_id: str, tool_name: str) -> None:
+        """Remove an explicit per-tool override so category/default applies."""
+        async with self.connect() as conn:
+            await conn.execute(
+                "DELETE FROM tool_permissions WHERE owner_id = ? AND tool_name = ?;",
+                (owner_id, tool_name),
+            )
+            await conn.commit()
+
+    async def get_category_permissions(self, owner_id: str) -> dict[str, str]:
+        """Return category -> default mode mappings for one owner."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT category, mode FROM category_permissions WHERE owner_id = ?;",
+                    (owner_id,),
+                )
+            ).fetchall()
+            return {str(r[0]): str(r[1]) for r in rows}
+
+    async def set_category_permission(self, owner_id: str, category: str, mode: str) -> None:
+        """Persist a category-level default (does not touch individual tool overrides)."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO category_permissions (owner_id, category, mode, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(owner_id, category) DO UPDATE SET
+                    mode = excluded.mode,
+                    updated_at = excluded.updated_at;
+                """,
+                (owner_id, category, mode, now),
+            )
+            await conn.commit()
+
+    async def reset_user_permissions(self, owner_id: str) -> None:
+        """Clear all explicit tool and category overrides for one owner."""
+        async with self.connect() as conn:
+            await conn.execute("DELETE FROM tool_permissions WHERE owner_id = ?;", (owner_id,))
+            await conn.execute(
+                "DELETE FROM category_permissions WHERE owner_id = ?;", (owner_id,)
+            )
+            await conn.commit()
+
+    async def get_user_tools_disabled(self, owner_id: str) -> bool:
+        """Check whether this user disabled all tool execution."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT tools_disabled FROM user_tool_controls WHERE owner_id = ?;",
+                    (owner_id,),
+                )
+            ).fetchone()
+            return bool(row[0]) if row else False
+
+    async def set_user_tools_disabled(self, owner_id: str, disabled: bool) -> None:
+        """Toggle master tool execution disable switch for one owner."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO user_tool_controls (owner_id, tools_disabled, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET
+                    tools_disabled = excluded.tools_disabled,
+                    updated_at = excluded.updated_at;
+                """,
+                (owner_id, 1 if disabled else 0, now),
+            )
+            await conn.commit()
+
+    async def log_permission_change(
+        self,
+        *,
+        owner_id: str,
+        action: str,
+        target: str,
+        old_mode: str | None = None,
+        new_mode: str | None = None,
+    ) -> str:
+        """Record a permission configuration change in permission_audit_log."""
+        entry_id = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO permission_audit_log (
+                    id, owner_id, action, target, old_mode, new_mode, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+                """,
+                (entry_id, owner_id, action, target, old_mode, new_mode, now),
+            )
+            await conn.commit()
+        return entry_id
+
+    async def list_permission_audit_log(
+        self,
+        owner_id: str,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """List recent permission changes for one owner."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT id, owner_id, action, target, old_mode, new_mode, created_at
+                    FROM permission_audit_log
+                    WHERE owner_id = ?
+                    ORDER BY created_at DESC
+                    LIMIT ?;
+                    """,
+                    (owner_id, limit),
+                )
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    async def get_last_tool_execution_times(self, owner_id: str) -> dict[str, str]:
+        """Return tool_name -> most recent execution timestamp scoped to owner sessions."""
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT a.tool_name, MAX(a.created_at) AS last_used
+                    FROM tool_audit_log a
+                    JOIN task_runs t ON t.id = a.task_run_id
+                    JOIN sessions s ON s.id = t.session_id
+                    WHERE s.owner_id = ?
+                    GROUP BY a.tool_name;
+                    """,
+                    (owner_id,),
+                )
+            ).fetchall()
+            return {str(r[0]): str(r[1]) for r in rows if r[1]}
+
+    async def list_preferences(self, owner_id: str) -> list[dict[str, Any]]:
+        """List active key/value preferences for an owner."""
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                "SELECT * FROM user_preferences WHERE owner_id = ? AND deleted = 0 "
+                "ORDER BY key ASC;",
+                (owner_id,),
+            )
+            return [dict(r) for r in await cursor.fetchall()]

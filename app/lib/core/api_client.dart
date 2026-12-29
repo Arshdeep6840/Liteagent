@@ -664,7 +664,6 @@ class LiteAgentApiClient {
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
 
-<<<<<<< HEAD
   /// Resolve a relative profile avatar path against the active Hub base URL.
   String resolvePublicUrl(String pathOrUrl) {
     final trimmed = pathOrUrl.trim();
@@ -689,22 +688,10 @@ class LiteAgentApiClient {
       },
     );
     if (resp.statusCode == 304) return const {'_not_modified': true};
-=======
-  // -------------------------------------------------------------------------
-  // Cross-device sync, providers, tasks/reminders/preferences, central tools
-  // -------------------------------------------------------------------------
-
-  Future<Map<String, dynamic>> getSyncInfo() async {
-    final resp = await _client.get(
-      Uri.parse('$_cleanBase/api/v1/sync/info'),
-      headers: _authHeaders,
-    );
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
     _ensureOk(resp);
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
 
-<<<<<<< HEAD
   /// Subscribe to live Developer Profile SSE updates across mobile & desktop.
   Stream<SseEvent> streamProfileEvents() async* {
     final req = http.Request('GET', Uri.parse('$_cleanBase/api/v1/profile/events'));
@@ -714,7 +701,21 @@ class LiteAgentApiClient {
       throw Exception('HTTP ${streamed.statusCode} on /api/v1/profile/events');
     }
     yield* _parseSse(streamed.stream);
-=======
+  }
+
+  // -------------------------------------------------------------------------
+  // Cross-device sync, providers, tasks/reminders/preferences, central tools
+  // -------------------------------------------------------------------------
+
+  Future<Map<String, dynamic>> getSyncInfo() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/sync/info'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> pullSync({
     String? since,
     String? deviceId,
@@ -756,6 +757,15 @@ class LiteAgentApiClient {
   Future<Map<String, dynamic>> getProviders() async {
     final resp = await _client.get(
       Uri.parse('$_cleanBase/api/v1/providers'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> listModels() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/models'),
       headers: _authHeaders,
     );
     _ensureOk(resp);
@@ -1003,14 +1013,17 @@ class LiteAgentApiClient {
     );
     _ensureOk(resp);
     return jsonDecode(resp.body) as Map<String, dynamic>;
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
   }
 
   Stream<SseEvent> _parseSse(Stream<List<int>> byteStream) async* {
     String currentEvent = 'message';
     await for (final line in byteStream.transform(utf8.decoder).transform(const LineSplitter())) {
       final trimmed = line.trimRight();
-      if (trimmed.isEmpty || trimmed.startsWith(':')) {
+      if (trimmed.isEmpty) {
+        currentEvent = 'message';
+        continue;
+      }
+      if (trimmed.startsWith(':')) {
         continue;
       }
       if (trimmed.startsWith('event:')) {

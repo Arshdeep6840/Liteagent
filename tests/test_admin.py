@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from liteagent.api import admin as admin_api
+from liteagent.api import models as models_api
 from liteagent.config import Settings, get_settings
 from liteagent.db import Database
 
@@ -186,3 +187,96 @@ async def test_admin_username_password_login_and_logout(tmp_path: Path) -> None:
         assert client.get("/api/v1/admin/overview", headers=adm_hdr).status_code == 200
         assert client.post("/api/v1/admin/logout", headers=adm_hdr).status_code == 200
         assert client.get("/api/v1/admin/overview", headers=adm_hdr).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_admin_provider_key_encryption_and_chat_model_switching(tmp_path: Path) -> None:
+    from liteagent.agent.runtime import AgentRuntime
+    from liteagent.api.models import invalidate_models_cache
+
+    invalidate_models_cache()
+    master_token = "m" * 32
+    settings = Settings(
+        api_token=master_token,
+        db_path=tmp_path / "provider_switch.db",
+        workspace_root=tmp_path / "ws",
+    )
+    app = FastAPI()
+    app.dependency_overrides[get_settings] = lambda: settings
+    db = Database(db_path=settings.db_path)
+    await db.init_schema()
+    app.state.db = db
+    app.state.settings = settings
+    app.state.http_client = None
+    app.include_router(admin_api.router)
+    app.include_router(models_api.router)
+
+    headers = {"Authorization": f"Bearer {master_token}"}
+    secret_key = "sk-live-super-secret-provider-key-123456"
+    with TestClient(app) as client:
+        # 1. Admin creates a remote provider with an API key & base URL
+        p_resp = client.post(
+            "/api/v1/admin/providers",
+            headers=headers,
+            json={
+                "name": "groq-cloud",
+                "provider_type": "groq",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key": secret_key,
+            },
+        )
+        assert p_resp.status_code == 201
+        created = p_resp.json()
+        pid = created["id"]
+        assert created["has_api_key"] is True
+        assert secret_key not in p_resp.text
+        assert "api_key_encrypted" not in created
+
+        # Stored encrypted at rest (not plaintext)
+        raw_row = await db.get_provider_with_secret(pid)
+        assert raw_row is not None
+        assert raw_row["api_key_encrypted"]
+        assert secret_key not in raw_row["api_key_encrypted"]
+
+        # 2. Admin adds a model bound to that provider
+        m_resp = client.post(
+            "/api/v1/admin/models",
+            headers=headers,
+            json={
+                "name": "llama-3.3-70b-versatile",
+                "provider_id": pid,
+                "task_role": "general",
+            },
+        )
+        assert m_resp.status_code == 201
+
+        # 3. Chat UI /api/v1/models immediately exposes the model (and never leaks the key)
+        list_resp = client.get("/api/v1/models", headers=headers)
+        assert list_resp.status_code == 200
+        assert secret_key not in list_resp.text
+        models = list_resp.json()["models"]
+        hit = next((m for m in models if m["id"] == "llama-3.3-70b-versatile"), None)
+        assert hit is not None
+        assert hit["provider"] == "groq-cloud"
+        assert hit["provider_id"] == pid
+
+        # 4. AgentRuntime resolves that model directly to the provider's URL + decrypted key
+        runtime = AgentRuntime(settings=settings, db=db, mcp_client=None)  # type: ignore[arg-type]
+        ep_url, ep_key, ep_type, ep_label, actual_model = await runtime._resolve_model_endpoint(
+            "llama-3.3-70b-versatile"
+        )
+        assert ep_url == "https://api.groq.com/openai/v1"
+        assert ep_key == secret_key
+        assert ep_type == "groq"
+        assert ep_label == "groq-cloud"
+        assert actual_model == "llama-3.3-70b-versatile"
+
+        # 5. Disabling the provider removes it from /api/v1/models immediately
+        dis = client.patch(
+            f"/api/v1/admin/providers/{pid}",
+            headers=headers,
+            json={"enabled": False},
+        )
+        assert dis.status_code == 200
+        after = client.get("/api/v1/models", headers=headers).json()["models"]
+        assert all(m["id"] != "llama-3.3-70b-versatile" for m in after)

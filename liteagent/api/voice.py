@@ -76,22 +76,30 @@ async def voice_status(request: Request) -> dict[str, Any]:
     ww_available = bool(ww.available) if ww is not None else False
     ww_loaded = bool(ww.model_loaded) if ww is not None else False
     ww_load_error = str(getattr(ww, "load_error", "") or "") if ww is not None else ""
+    ww_pretrained = list(getattr(ww, "pretrained_models", []) or []) if ww is not None else []
     stt_pkg = importlib.util.find_spec("faster_whisper") is not None
     tts_pkg = (
         importlib.util.find_spec("piper") is not None
         or importlib.util.find_spec("piper_tts") is not None
     )
+    tts_obj = getattr(request.app.state, "tts", None)
+    tts_model_exists = (
+        bool(getattr(tts_obj, "model_exists", False)) if tts_obj is not None else False
+    )
 
     return {
         "stt_available": stt_pkg,
         "stt_engine": "faster-whisper" if stt_pkg else "unavailable",
-        "tts_available": tts_pkg,
+        "tts_available": tts_pkg and (tts_model_exists or tts_obj is None),
+        "tts_package_installed": tts_pkg,
+        "tts_model_exists": tts_model_exists,
         "tts_engine": "piper-tts" if tts_pkg else "unavailable",
         "wakeword_engine": "openwakeword",
         "wakeword_package_installed": ww_pkg,
         "wakeword_model_exists": ww_model_exists,
         "wakeword_available": ww_available,
         "wakeword_model_loaded": ww_loaded,
+        "wakeword_pretrained_models": ww_pretrained,
         "wakeword_load_error": ww_load_error,
         "wakeword_model_path": ww.model_path if ww is not None else "",
         "wakeword_phrase": ww.phrase if ww is not None else "Hey Lite",
@@ -296,6 +304,8 @@ async def wakeword_websocket(websocket: WebSocket) -> None:
             "threshold": ww.threshold,
         }
     )
+    pcm_buf = bytearray()
+    frame_bytes = 1280 * 2  # 80 ms @ 16 kHz mono PCM16 (openWakeWord native chunk)
     try:
         while True:
             msg = await websocket.receive()
@@ -303,20 +313,27 @@ async def wakeword_websocket(websocket: WebSocket) -> None:
                 break
             chunk = msg.get("bytes")
             if chunk:
-                det = ww.process_frame(chunk)
-                if det.detected:
-                    await websocket.send_json(
-                        {
-                            "type": "wake_detected",
-                            "phrase": det.phrase,
-                            "score": det.score,
-                            "model": det.model_name,
-                        }
-                    )
+                pcm_buf.extend(chunk)
+                while len(pcm_buf) >= frame_bytes:
+                    frame = bytes(pcm_buf[:frame_bytes])
+                    del pcm_buf[:frame_bytes]
+                    det = await asyncio.to_thread(ww.process_frame, frame)
+                    if det.detected:
+                        pcm_buf.clear()
+                        await websocket.send_json(
+                            {
+                                "type": "wake_detected",
+                                "phrase": det.phrase,
+                                "score": det.score,
+                                "model": det.model_name,
+                            }
+                        )
+                        break
             elif msg.get("text"):
                 try:
                     cmd = json.loads(msg["text"])
                     if cmd.get("type") == "reset":
+                        pcm_buf.clear()
                         ww.reset()
                     elif cmd.get("type") == "stop":
                         break
@@ -325,4 +342,5 @@ async def wakeword_websocket(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        pcm_buf.clear()
         ww.reset()

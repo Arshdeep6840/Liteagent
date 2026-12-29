@@ -10,12 +10,9 @@ import '../../core/theme.dart';
 import '../automation/jobs_screen.dart';
 import '../device_control/device_control_screen.dart';
 import '../memory/memory_screen.dart';
-<<<<<<< HEAD
 import '../notifications/notification_controller.dart';
 import '../notifications/notification_panel.dart';
-=======
 import '../offline/local_llm.dart';
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 import '../offline/model_manager.dart';
 import '../permissions/permissions_screen.dart';
 import '../profile/developer_profile.dart';
@@ -27,13 +24,11 @@ class SettingsSheet extends StatefulWidget {
   final String routePreference;
   final ValueChanged<String>? onRouteChanged;
   final ThemeController? themeController;
-<<<<<<< HEAD
   final DeveloperProfileController? profileController;
   final NotificationController? notificationController;
-=======
   final OfflineLocalLlmService? localLlm;
   final ValueChanged<OfflineLocalLlmService?>? onLocalLlmChanged;
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
+  final VoidCallback? onVoiceSettingsChanged;
   final VoidCallback onSaved;
 
   const SettingsSheet({
@@ -43,13 +38,11 @@ class SettingsSheet extends StatefulWidget {
     this.routePreference = 'auto',
     this.onRouteChanged,
     this.themeController,
-<<<<<<< HEAD
     this.profileController,
     this.notificationController,
-=======
     this.localLlm,
     this.onLocalLlmChanged,
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
+    this.onVoiceSettingsChanged,
     required this.onSaved,
   });
 
@@ -365,7 +358,10 @@ class _SettingsSheetState extends State<SettingsSheet> {
           OutlinedButton.icon(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => VoiceSettingsScreen(apiClient: widget.apiClient),
+                builder: (_) => VoiceSettingsScreen(
+                  apiClient: widget.apiClient,
+                  onSettingsChanged: widget.onVoiceSettingsChanged,
+                ),
               ),
             ),
             icon: const Icon(Icons.mic_outlined),

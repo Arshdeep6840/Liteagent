@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0c1017" />
   <title>LiteAgent</title>
+  <link rel="icon" type="image/png" href="/assets/liteagent-icon.png" />
+  <link rel="apple-touch-icon" href="/assets/liteagent-icon.png" />
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/app.css" />
   <script>
@@ -28,7 +30,7 @@
       <div class="sidebar-inner">
         <div class="sidebar-top">
           <a href="/" class="brand" id="brand-home">
-            <span class="brand-mark" data-icon="logo"></span>
+            <img src="/assets/liteagent-icon.png" alt="LiteAgent" width="28" height="28" style="border-radius:8px;display:block;box-shadow:0 4px 12px rgba(99,102,241,0.45);" />
             <span>LiteAgent</span>
             <span class="brand-badge">Local</span>
           </a>
@@ -50,6 +52,11 @@
         <div id="sessions-scroll" class="sessions-scroll" role="navigation" aria-label="Recent conversations"></div>
 
         <div class="sidebar-footer">
+          <a id="download-apk-link" href="/download/android" download="LiteAgent.apk" class="sidebar-footer-btn" title="Download LiteAgent Android APK">
+            <span data-icon="smartphone"></span>
+            <span>Download App</span>
+            <span id="apk-size-pill" class="meta-pill">APK</span>
+          </a>
           <button type="button" id="profile-btn" class="sidebar-footer-btn dev-profile-trigger hidden" title="Developer Profile">
           </button>
           <div class="sidebar-footer-row">
@@ -168,6 +175,81 @@
         </div>
       </div>
     </div>
+
+    <!-- Collapsible Right Assistant Rail (desktop >= 1200px, matches mockup) -->
+    <aside id="right-rail" class="right-rail" aria-label="Assistant quick actions">
+      <div class="rr-card rr-welcome-card">
+        <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+          <line x1="32" y1="10" x2="32" y2="18" stroke="#60a5fa" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="32" cy="8" r="4" fill="#22d3ee"/>
+          <rect x="7" y="28" width="6" height="13" rx="3" fill="#3b82f6"/>
+          <rect x="51" y="28" width="6" height="13" rx="3" fill="#6366f1"/>
+          <rect x="12" y="18" width="40" height="30" rx="14" fill="#fff"/>
+          <rect x="18" y="24" width="28" height="18" rx="9" fill="#0f172a"/>
+          <rect x="23" y="29" width="5.5" height="8" rx="2.7" fill="#e0f2fe"/>
+          <rect x="35.5" y="29" width="5.5" height="8" rx="2.7" fill="#e0f2fe"/>
+        </svg>
+        <strong>How can I help you?</strong>
+        <div class="rr-mini-actions">
+          <button type="button" data-rr-action="chat"><span data-icon="message" data-icon-cls="icon-sm"></span><span>Chat</span></button>
+          <button type="button" data-rr-action="voice"><span data-icon="mic" data-icon-cls="icon-sm"></span><span>Voice</span></button>
+          <button type="button" data-rr-action="settings"><span data-icon="settings" data-icon-cls="icon-sm"></span><span>Settings</span></button>
+        </div>
+      </div>
+
+      <div class="rr-card">
+        <div class="rr-title"><span data-icon="spark" data-icon-cls="icon-sm"></span> Quick Actions</div>
+        <div class="rr-action-list">
+          <button type="button" class="rr-action-row" data-rr-prompt="Get my PC system status">
+            <span class="rr-ic c-blue" data-icon="cpu" data-icon-cls="icon-sm"></span>
+            <span>PC System Status</span>
+            <span data-icon="chevronRight" data-icon-cls="icon-sm"></span>
+          </button>
+          <button type="button" class="rr-action-row" data-rr-prompt="Give me today's latest news headlines">
+            <span class="rr-ic c-violet" data-icon="globe" data-icon-cls="icon-sm"></span>
+            <span>Today’s News</span>
+            <span data-icon="chevronRight" data-icon-cls="icon-sm"></span>
+          </button>
+          <button type="button" class="rr-action-row" data-rr-prompt="List files in my workspace">
+            <span class="rr-ic c-cyan" data-icon="folder" data-icon-cls="icon-sm"></span>
+            <span>Workspace Files</span>
+            <span data-icon="chevronRight" data-icon-cls="icon-sm"></span>
+          </button>
+          <button type="button" class="rr-action-row" data-rr-prompt="List open desktop windows">
+            <span class="rr-ic c-indigo" data-icon="layout" data-icon-cls="icon-sm"></span>
+            <span>Open Windows</span>
+            <span data-icon="chevronRight" data-icon-cls="icon-sm"></span>
+          </button>
+          <button type="button" class="rr-action-row" data-rr-prompt="What is 157 multiplied by 284?">
+            <span class="rr-ic c-amber" data-icon="terminal" data-icon-cls="icon-sm"></span>
+            <span>Quick Math</span>
+            <span data-icon="chevronRight" data-icon-cls="icon-sm"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="rr-card">
+        <div class="rr-title"><span data-icon="layout" data-icon-cls="icon-sm"></span> Popular Shortcuts</div>
+        <div class="rr-grid">
+          <button type="button" class="rr-tile t-news" data-rr-prompt="Give me today's latest news headlines">
+            <span data-icon="globe"></span>
+            <span>News</span>
+          </button>
+          <button type="button" class="rr-tile t-status" data-rr-prompt="Get my PC system status">
+            <span data-icon="cpu"></span>
+            <span>Status</span>
+          </button>
+          <button type="button" class="rr-tile t-files" data-rr-prompt="List files in my workspace">
+            <span data-icon="folder"></span>
+            <span>Files</span>
+          </button>
+          <button type="button" class="rr-tile t-voice" data-rr-action="voice">
+            <span data-icon="mic"></span>
+            <span>Hey Lite</span>
+          </button>
+        </div>
+      </div>
+    </aside>
   </div>
 
   <!-- Popovers (positioned dynamically) -->
@@ -353,6 +435,11 @@
       <div id="profile-modal-body" class="modal-body"></div>
     </div>
   </div>
+
+  <button type="button" id="voice-fab" class="voice-fab" title="Hey Lite Voice Assistant (Ctrl+Shift+V)" aria-label="Open Hey Lite Voice Assistant">
+    <span class="voice-fab-ring"></span>
+    <span data-icon="mic"></span>
+  </button>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
   <script type="module" src="/js/app.js"></script>

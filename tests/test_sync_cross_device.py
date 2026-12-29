@@ -24,7 +24,7 @@ async def _db(tmp_path: Path) -> Database:
 
 async def test_migration_v5_adds_unified_sync_schema(tmp_path: Path) -> None:
     db = await _db(tmp_path)
-    assert await db.get_schema_version() == MIGRATIONS[-1][0] == 5
+    assert await db.get_schema_version() == MIGRATIONS[-1][0] == len(MIGRATIONS)
     async with db.connect() as conn:
         tables = {
             r[0]

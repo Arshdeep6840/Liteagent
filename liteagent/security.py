@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import re
 import secrets
@@ -10,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -178,3 +180,42 @@ def sanitize_untrusted_text(text: str) -> str:
 def strip_external_markdown_images(text: str) -> str:
     """Block Markdown image-URL exfiltration links by replacing them with a safe placeholder."""
     return _EXT_MD_IMAGE_RE.sub("[external-image-blocked]", text)
+
+
+def _derive_fernet_key(master_secret: str) -> bytes:
+    digest = hashlib.sha256(f"liteagent-secret-box-v1:{master_secret}".encode()).digest()
+    return base64.urlsafe_b64encode(digest)
+
+
+def encrypt_secret(plaintext: str, master_secret: str) -> str:
+    """Encrypt an API key at rest using authenticated Fernet encryption."""
+    cleaned = plaintext.strip()
+    if not cleaned:
+        return ""
+    f = Fernet(_derive_fernet_key(master_secret))
+    return f.encrypt(cleaned.encode("utf-8")).decode("ascii")
+
+
+def decrypt_secret(ciphertext: str, master_secret: str) -> str:
+    """Decrypt a stored Fernet-encrypted API key, returning '' if empty or invalid."""
+    cleaned = ciphertext.strip()
+    if not cleaned:
+        return ""
+    try:
+        f = Fernet(_derive_fernet_key(master_secret))
+        return f.decrypt(cleaned.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        return ""
+
+
+def provider_auth_headers(provider_type: str, api_key: str) -> dict[str, str]:
+    """Build outbound authentication headers for an AI provider without leaking keys."""
+    key = api_key.strip()
+    if not key or key == "local-unused":
+        return {}
+    ptype = provider_type.lower()
+    if ptype == "anthropic":
+        return {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    if ptype == "gemini":
+        return {"Authorization": f"Bearer {key}", "x-goog-api-key": key}
+    return {"Authorization": f"Bearer {key}"}

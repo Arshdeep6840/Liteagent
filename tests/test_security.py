@@ -90,3 +90,44 @@ def test_resolve_safe_path_blocks_traversal_prefix_null_and_symlinks(tmp_path: P
     # Valid path inside workspace
     safe = resolve_safe_path("sub/notes.md", workspace)
     assert safe == (workspace / "sub" / "notes.md").resolve()
+
+
+def test_llm_api_key_and_docker_networking_config() -> None:
+    from liteagent.providers.ollama import OllamaProvider
+
+    local = Settings(api_token=VALID_TOKEN)
+    assert local.resolved_llm_api_key == "local-unused"
+    assert local.llm_auth_headers == {"Authorization": "Bearer local-unused"}
+    local_provider = OllamaProvider(
+        base_url=local.llm_base_url,
+        api_key=local.resolved_llm_api_key,
+    )
+    assert local_provider._auth_headers() == {}
+
+    remote = Settings(
+        api_token=VALID_TOKEN,
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="sk-test-remote-key",
+    )
+    assert remote.resolved_llm_api_key == "sk-test-remote-key"
+    assert remote.llm_auth_headers == {"Authorization": "Bearer sk-test-remote-key"}
+    remote_provider = OllamaProvider(
+        base_url=remote.llm_base_url,
+        api_key=remote.resolved_llm_api_key,
+    )
+    assert remote_provider._auth_headers() == {
+        "Authorization": "Bearer sk-test-remote-key"
+    }
+
+    repo_root = Path(__file__).resolve().parents[1]
+    dockerfile = (repo_root / "deploy" / "Dockerfile.hub").read_text(encoding="utf-8")
+    assert "LITEAGENT_HOST=0.0.0.0" in dockerfile
+    assert "LITEAGENT_ALLOW_NON_LOOPBACK=true" in dockerfile
+    assert "--host 127.0.0.1" not in dockerfile
+    assert 'CMD ["uv", "run", "--no-sync", "liteagent"]' in dockerfile
+
+    compose = (repo_root / "deploy" / "docker-compose.hub.yml").read_text(encoding="utf-8")
+    assert "LITEAGENT_HOST: 0.0.0.0" in compose
+    assert 'LITEAGENT_ALLOW_NON_LOOPBACK: "true"' in compose
+    assert "host.docker.internal:host-gateway" in compose
+    assert '"127.0.0.1:8000:8000"' in compose

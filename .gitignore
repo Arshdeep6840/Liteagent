@@ -18,3 +18,4 @@ data/
 workspace/
 token.txt
 .token
+client/downloads/*.apk

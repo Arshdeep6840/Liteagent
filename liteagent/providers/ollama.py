@@ -26,6 +26,7 @@ class OllamaProvider(AIProvider):
         *,
         provider_id: str = "ollama-local",
         base_url: str = "http://127.0.0.1:11434/v1",
+        api_key: str | None = None,
         default_model: str = "qwen3:8b",
         embed_model: str = "nomic-embed-text",
         context_window: int = 32_768,
@@ -35,6 +36,7 @@ class OllamaProvider(AIProvider):
         self.provider_id = provider_id
         self.kind = "ollama"
         self.base_url = base_url.rstrip("/")
+        self.api_key = (api_key or "").strip() or "local-unused"
         self.default_model = default_model
         self.embed_model = embed_model
         self.context_window = context_window
@@ -65,9 +67,18 @@ class OllamaProvider(AIProvider):
             quantized=":" in model or "q4" in model or "q8" in model,
         )
 
+    def _auth_headers(self) -> dict[str, str]:
+        if self.api_key and self.api_key != "local-unused":
+            return {"Authorization": f"Bearer {self.api_key}"}
+        return {}
+
     async def health(self) -> ProviderHealth:
         try:
-            resp = await self._client.get(f"{self.base_url}/models", timeout=1.8)
+            resp = await self._client.get(
+                f"{self.base_url}/models",
+                headers=self._auth_headers(),
+                timeout=1.8,
+            )
             if resp.status_code >= 400:
                 return ProviderHealth(
                     provider_id=self.provider_id,
@@ -119,7 +130,12 @@ class OllamaProvider(AIProvider):
         if self.disable_thinking and "qwen3" in model.lower():
             payload["think"] = False
         url = f"{self.base_url}/chat/completions"
-        async with self._client.stream("POST", url, json=payload) as resp:
+        async with self._client.stream(
+            "POST",
+            url,
+            json=payload,
+            headers=self._auth_headers(),
+        ) as resp:
             if resp.status_code >= 400:
                 body = (await resp.aread()).decode("utf-8", errors="replace")
                 raise RuntimeError(f"Ollama chat failed ({resp.status_code}): {body[:300]}")
@@ -146,6 +162,7 @@ class OllamaProvider(AIProvider):
         resp = await self._client.post(
             f"{self.api_root}/api/embed",
             json={"model": model, "input": texts},
+            headers=self._auth_headers(),
             timeout=60.0,
         )
         resp.raise_for_status()
@@ -162,7 +179,7 @@ class OllamaProvider(AIProvider):
         if self._pydantic_provider is None:
             self._pydantic_provider = PydanticOpenAIProvider(
                 base_url=self.base_url,
-                api_key="local-unused",
+                api_key=self.api_key,
             )
         model = OpenAIChatModel(model_name=model_name, provider=self._pydantic_provider)
         self._models[model_name] = model

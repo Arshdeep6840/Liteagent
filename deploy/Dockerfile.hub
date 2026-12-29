@@ -15,7 +15,18 @@ RUN uv sync --frozen --no-dev \
     && mkdir -p /app/data /app/workspace \
     && chown -R 1000:1000 /app
 
+ENV LITEAGENT_HOST=0.0.0.0 \
+    LITEAGENT_PORT=8000 \
+    LITEAGENT_ALLOW_NON_LOOPBACK=true \
+    LITEAGENT_DB_PATH=/app/data/liteagent.db \
+    LITEAGENT_WORKSPACE_ROOT=/app/workspace
+
 USER 1000:1000
 EXPOSE 8000
 
-CMD ["uv", "run", "--no-sync", "uvicorn", "liteagent.main:app", "--host", "127.0.0.1", "--port", "8000"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; port = os.getenv('LITEAGENT_PORT', '8000'); urllib.request.urlopen(f'http://127.0.0.1:{port}/api/v1/health', timeout=4)"]
+
+# Uses liteagent.main:run() so Settings validates LITEAGENT_API_TOKEN (>=32 chars)
+# and LITEAGENT_ALLOW_NON_LOOPBACK before binding Uvicorn to 0.0.0.0 inside Docker.
+CMD ["uv", "run", "--no-sync", "liteagent"]

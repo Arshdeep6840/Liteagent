@@ -10,8 +10,9 @@ from uuid import uuid4
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from liteagent import __version__
@@ -52,21 +53,18 @@ from liteagent.providers import AIProviderRegistry
 from liteagent.rag.embedder import OllamaEmbedder
 from liteagent.rag.store import RAGStore
 from liteagent.scheduler import ProactiveScheduler
-<<<<<<< HEAD
 from liteagent.scheduler.notifications import NotificationService
+from liteagent.sync import SyncService
+from liteagent.tools import ToolExecutionService, ToolRegistry
 from liteagent.voice import (
     LazyPiperTTS,
     LazyWhisperSTT,
     OpenWakeWordEngine,
     VoiceCommandOrchestrator,
 )
-=======
-from liteagent.sync import SyncService
-from liteagent.tools import ToolExecutionService, ToolRegistry
-from liteagent.voice import LazyPiperTTS, LazyWhisperSTT
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 
 CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
+ANDROID_APK_PATH = CLIENT_DIR / "downloads" / "LiteAgent-arm64.apk"
 
 
 @asynccontextmanager
@@ -95,6 +93,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     embedder = OllamaEmbedder(
         llm_base_url=settings.llm_base_url,
         model=settings.embedding_model,
+        api_key=settings.llm_api_key.get_secret_value() if settings.llm_api_key else None,
     )
     rag_store = RAGStore(settings=settings, db=db, embedder=embedder)
     await rag_store.start()
@@ -144,13 +143,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db=db,
         mcp_client=mcp_client,
         event_bus=event_bus,
-<<<<<<< HEAD
         notifications=notifications,
-=======
         tool_registry=tool_registry,
         tool_service=tool_execution_service,
         provider_registry=provider_registry,
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
     )
     scheduler = ProactiveScheduler(
         settings=settings,
@@ -269,6 +265,45 @@ app.include_router(tokens.router)
 app.include_router(sync_api.router)
 app.include_router(providers_api.router)
 app.include_router(data.router)
+
+
+@app.get("/api/v1/downloads/android/info")
+async def android_download_info() -> dict[str, object]:
+    """Public metadata for the downloadable Android release APK."""
+    if not ANDROID_APK_PATH.is_file():
+        return {
+            "available": False,
+            "filename": "LiteAgent.apk",
+            "size_bytes": 0,
+            "size_mb": 0.0,
+            "arch": "arm64-v8a",
+            "download_url": "/download/android",
+        }
+    size_bytes = ANDROID_APK_PATH.stat().st_size
+    return {
+        "available": True,
+        "filename": "LiteAgent.apk",
+        "size_bytes": size_bytes,
+        "size_mb": round(size_bytes / (1024 * 1024), 2),
+        "arch": "arm64-v8a",
+        "download_url": "/download/android",
+    }
+
+
+@app.get("/download/android")
+async def download_android_apk() -> FileResponse:
+    """Serve the built Android arm64 release APK with proper install MIME type."""
+    if not ANDROID_APK_PATH.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Android APK has not been built yet on this server.",
+        )
+    return FileResponse(
+        path=ANDROID_APK_PATH,
+        media_type="application/vnd.android.package-archive",
+        filename="LiteAgent.apk",
+    )
+
 
 if CLIENT_DIR.is_dir():
     app.mount("/", StaticFiles(directory=CLIENT_DIR, html=True), name="client")

@@ -71,12 +71,14 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     }
 
     return Scaffold(
+      backgroundColor: const Color(0xFF0C102E),
       appBar: AppBar(
-        title: const Text('Agents & Tools'),
+        backgroundColor: Colors.transparent,
+        title: const Text('Tools & Shortcuts', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
         actions: [
           IconButton(
             tooltip: 'Permissions & Approvals',
-            icon: const Icon(Icons.shield_outlined),
+            icon: const Icon(Icons.shield_outlined, color: Colors.white),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) => PermissionsScreen(apiClient: widget.apiClient),
@@ -85,198 +87,158 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
           ),
           IconButton(
             tooltip: 'Refresh tools',
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadTools,
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _loadTools,
-        child: ListView(
-          padding: const EdgeInsets.all(LiteAgentTokens.lg),
-          children: [
-            GridView.count(
-              crossAxisCount: 2,
-              crossAxisSpacing: LiteAgentTokens.md,
-              mainAxisSpacing: LiteAgentTokens.md,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.55,
-              children: [
-                _QuickModuleCard(
-                  icon: Icons.phonelink_setup_outlined,
-                  title: 'Device Control',
-                  subtitle: 'PC, mobile & kill-switch',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => DeviceControlScreen(apiClient: widget.apiClient),
-                    ),
-                  ),
-                ),
-                _QuickModuleCard(
-                  icon: Icons.folder_outlined,
-                  title: 'Knowledge',
-                  subtitle: 'RAG documents',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => KnowledgeDrawer(apiClient: widget.apiClient),
-                    ),
-                  ),
-                ),
-                _QuickModuleCard(
-                  icon: Icons.psychology_outlined,
-                  title: 'Memory',
-                  subtitle: 'Saved preferences',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => MemoryScreen(apiClient: widget.apiClient),
-                    ),
-                  ),
-                ),
-                _QuickModuleCard(
-                  icon: Icons.schedule_outlined,
-                  title: 'Scheduled Jobs',
-                  subtitle: 'Automated prompts',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => JobsScreen(apiClient: widget.apiClient),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: LiteAgentTokens.xl),
-            Row(
-              children: [
-                Text(
-                  'Connected MCP Tools',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-                const Spacer(),
-                if (_tools.isNotEmpty)
-                  Text(
-                    '${_tools.length} tools',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-              ],
-            ),
-            const SizedBox(height: LiteAgentTokens.sm),
-            if (_error != null) ...[
-              ErrorBannerView(message: _error!, onRetry: _loadTools),
-              const SizedBox(height: LiteAgentTokens.md),
-            ],
-            if (_loading)
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF141B4D), Color(0xFF0C102E), Color(0xFF090D24)],
+          ),
+        ),
+        child: RefreshIndicator(
+          onRefresh: _loadTools,
+          child: ListView(
+            padding: const EdgeInsets.all(LiteAgentTokens.lg),
+            children: [
               const Padding(
-                padding: EdgeInsets.all(LiteAgentTokens.xl),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (grouped.isEmpty)
-              EmptyStateView(
-                icon: Icons.extension_off_outlined,
-                title: 'No tools loaded',
-                subtitle: 'Connect to your Hub in Settings to manage MCP tools.',
-                action: OutlinedButton(onPressed: _loadTools, child: const Text('Retry')),
-              )
-            else
-              for (final entry in grouped.entries)
+                padding: EdgeInsets.only(bottom: 10, left: 2),
+                child: Text(
+                  'Productivity & Control',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14),
+                ),
+              ),
+              for (final mod in [
+                (Icons.phonelink_setup_outlined, 'Device Control', 'PC, mobile & emergency stop', const Color(0xFF3B82F6), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DeviceControlScreen(apiClient: widget.apiClient)))),
+                (Icons.folder_outlined, 'Knowledge Base', 'Uploaded RAG documents', const Color(0xFF8B5CF6), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => KnowledgeDrawer(apiClient: widget.apiClient)))),
+                (Icons.psychology_outlined, 'Long-Term Memory', 'Saved user preferences & facts', const Color(0xFF06B6D4), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MemoryScreen(apiClient: widget.apiClient)))),
+                (Icons.schedule_outlined, 'Scheduled Jobs', 'Automated recurring tasks', const Color(0xFFF59E0B), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => JobsScreen(apiClient: widget.apiClient)))),
+              ])
                 Padding(
-                  padding: const EdgeInsets.only(bottom: LiteAgentTokens.md),
-                  child: Card(
-                    child: ExpansionTile(
-                      shape: const Border(),
-                      collapsedShape: const Border(),
-                      leading: const Icon(Icons.dns_outlined, size: 20),
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LiteAgentTokens.lavenderCardGradient,
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: const [BoxShadow(color: Color(0x28000000), blurRadius: 12, offset: Offset(0, 4))],
+                    ),
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                      leading: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: mod.$4.withValues(alpha: 0.16),
+                        ),
+                        child: Icon(mod.$1, color: mod.$4),
+                      ),
                       title: Text(
-                        entry.key,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        mod.$2,
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
                       ),
                       subtitle: Text(
-                        '${entry.value.where((t) => t['enabled'] == true).length}/${entry.value.length} enabled',
-                        style: const TextStyle(fontSize: 12),
+                        mod.$3,
+                        style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
                       ),
-                      children: [
-                        for (final t in entry.value)
-                          SwitchListTile(
-                            dense: true,
-                            value: t['enabled'] == true,
-                            onChanged: (v) => _toggle(t, v),
-                            title: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${t['name']}',
-                                    style: const TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                RiskTierBadge(tier: (t['risk_tier'] as num?)?.toInt() ?? 1),
-                              ],
-                            ),
-                            subtitle: Text(
-                              '${t['description'] ?? ''}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                      ],
+                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF334155)),
+                      onTap: mod.$5,
                     ),
                   ),
                 ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickModuleCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  const _QuickModuleCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(LiteAgentTokens.radiusLg),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(LiteAgentTokens.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 22, color: theme.colorScheme.primary),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              const SizedBox(height: LiteAgentTokens.lg),
+              Row(
+                children: [
+                  const Text(
+                    'Connected MCP Tools',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14.5),
+                  ),
+                  const Spacer(),
+                  if (_tools.isNotEmpty)
+                    Text(
+                      '${_tools.length} tools',
+                      style: const TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
+                ],
               ),
-              Text(
-                subtitle,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              const SizedBox(height: LiteAgentTokens.sm),
+              if (_error != null) ...[
+                ErrorBannerView(message: _error!, onRetry: _loadTools),
+                const SizedBox(height: LiteAgentTokens.md),
+              ],
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.all(LiteAgentTokens.xl),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (grouped.isEmpty)
+                EmptyStateView(
+                  icon: Icons.extension_off_outlined,
+                  title: 'No tools loaded',
+                  subtitle: 'Connect to your Hub in Settings to manage MCP tools.',
+                  action: OutlinedButton(onPressed: _loadTools, child: const Text('Retry')),
+                )
+              else
+                for (final entry in grouped.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: LiteAgentTokens.md),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF192052).withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                      ),
+                      child: ExpansionTile(
+                        shape: const Border(),
+                        collapsedShape: const Border(),
+                        iconColor: Colors.white,
+                        collapsedIconColor: Colors.white70,
+                        leading: const Icon(Icons.dns_outlined, size: 20, color: Color(0xFF60A5FA)),
+                        title: Text(
+                          entry.key,
+                          style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white),
+                        ),
+                        subtitle: Text(
+                          '${entry.value.where((t) => t['enabled'] == true).length}/${entry.value.length} enabled',
+                          style: const TextStyle(fontSize: 12, color: Colors.white60),
+                        ),
+                        children: [
+                          for (final t in entry.value)
+                            SwitchListTile(
+                              dense: true,
+                              value: t['enabled'] == true,
+                              onChanged: (v) => _toggle(t, v),
+                              title: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${t['name']}',
+                                      style: const TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontSize: 13,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  RiskTierBadge(tier: (t['risk_tier'] as num?)?.toInt() ?? 1),
+                                ],
+                              ),
+                              subtitle: Text(
+                                '${t['description'] ?? ''}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: Colors.white60),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
             ],
           ),
         ),

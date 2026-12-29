@@ -37,6 +37,7 @@ class AIProviderRegistry:
         ollama = OllamaProvider(
             provider_id="ollama-local",
             base_url=settings.llm_base_url,
+            api_key=settings.resolved_llm_api_key,
             default_model=settings.model,
             embed_model=settings.embedding_model,
             context_window=settings.context_window,

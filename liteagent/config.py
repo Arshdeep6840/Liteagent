@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     mcp_config_path: Path = Field(default=Path("mcp_servers.json"))
 
     llm_base_url: str = Field(default="http://127.0.0.1:11434/v1")
+    llm_api_key: SecretStr | None = Field(
+        default=None,
+        description=(
+            "Optional Bearer API key for remote Ollama proxies or OpenAI-compatible providers."
+        ),
+    )
     model: str = Field(default="qwen3:8b")
     heavy_model: str | None = Field(default=None)
     fast_model: str = Field(default="qwen3:4b")
@@ -144,6 +150,19 @@ class Settings(BaseSettings):
     def resolved_heavy_model(self) -> str:
         """Return configured heavy_model or fall back to primary model."""
         return self.heavy_model or self.model
+
+    @property
+    def resolved_llm_api_key(self) -> str:
+        """Return configured LLM Bearer key, or 'local-unused' for local Ollama."""
+        if self.llm_api_key is None:
+            return "local-unused"
+        raw = self.llm_api_key.get_secret_value().strip()
+        return raw or "local-unused"
+
+    @property
+    def llm_auth_headers(self) -> dict[str, str]:
+        """Return Authorization header for the configured LLM endpoint."""
+        return {"Authorization": f"Bearer {self.resolved_llm_api_key}"}
 
     @model_validator(mode="after")
     def validate_loopback_host(self) -> Settings:

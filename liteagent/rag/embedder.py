@@ -17,12 +17,15 @@ class OllamaEmbedder:
         model: str = "nomic-embed-text",
         batch_size: int = 16,
         max_retries: int = 2,
+        api_key: str | None = None,
     ) -> None:
         self.embed_url = f"{llm_base_url.rstrip('/').removesuffix('/v1')}/api/embed"
         self.model = model
         self.batch_size = batch_size
         self.max_retries = max_retries
-        self._client = httpx.AsyncClient(timeout=30.0)
+        token = (api_key or "").strip()
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        self._client = httpx.AsyncClient(timeout=30.0, headers=headers)
 
     async def close(self) -> None:
         """Close HTTP client pool."""

@@ -4,7 +4,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
-<<<<<<< HEAD
+import '../offline/resource_orchestrator.dart';
+
 /// Explicit voice interaction states shared across mobile & desktop clients.
 enum VoiceState { idle, listening, processing, speaking, error }
 
@@ -154,12 +155,6 @@ String stripWakePhrase(String raw, {String wakePhrase = 'Hey Lite'}) {
 
 /// Voice API client passing Bearer auth and degrading gracefully when optional
 /// voice extras are disabled (HTTP 503) on the Hub.
-=======
-import '../offline/resource_orchestrator.dart';
-
-/// Push-to-talk STT and TTS voice client passing Bearer auth and degrading
-/// gracefully when optional voice extras are disabled (HTTP 503) on the Hub.
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 class VoiceLoopClient {
   final String baseUrl;
   final String apiToken;
@@ -276,6 +271,7 @@ typedef VoicePartialCallback = void Function(String partial);
 /// by default). Implementations are loaded lazily and can be unloaded on idle or
 /// memory pressure to protect the 6 GB Galaxy M32 RAM budget.
 abstract class LocalVoiceAdapter {
+  String? get lastError => null;
   Future<void> initStt();
   Future<String?> listen({
     Duration timeout = const Duration(seconds: 30),
@@ -303,6 +299,10 @@ class NativeLocalVoiceAdapter extends LocalVoiceAdapter {
   VoicePartialCallback? _onPartial;
   Timer? _timeoutTimer;
   bool _available = true;
+  String? _lastError;
+
+  @override
+  String? get lastError => _lastError;
 
   @override
   void bindMemoryPressureHandler(
@@ -334,8 +334,10 @@ class NativeLocalVoiceAdapter extends LocalVoiceAdapter {
         if (type == 'partial') {
           if (text.isNotEmpty) _onPartial?.call(text);
         } else if (type == 'final' || type == 'result') {
+          _lastError = null;
           _completeListen(text.isEmpty ? null : text);
         } else if (type == 'error') {
+          _lastError = text.isEmpty ? 'speech_error' : text;
           _completeListen(null);
         }
       },

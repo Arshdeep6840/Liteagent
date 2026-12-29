@@ -52,9 +52,13 @@ export function createVoiceAssistant({
   let wakeProc = null;
   let lastCommand = "";
   let lastCommandTs = 0;
+  let muted = false;
+  let speakingResolve = null;
+  const listeners = { onState: null, onLevel: null, onError: null };
 
   function setState(next, message = "") {
     state = next;
+    listeners.onState?.(next, message);
     if (micBtn) {
       micBtn.dataset.voiceState = next;
       micBtn.classList.toggle("listening", next === "listening");
@@ -165,7 +169,12 @@ export function createVoiceAssistant({
 
   async function persistSettings(patch) {
     const prev = { ...settings };
-    settings = { ...settings, ...patch };
+    const nextPatch = { ...patch };
+    if (patch.wake_word_enabled === true && settings.mode !== "continuous") {
+      nextPatch.mode = "continuous";
+      nextPatch.enabled = true;
+    }
+    settings = { ...settings, ...nextPatch };
     setState(state);
     renderSettings();
     const token = getToken();
@@ -442,21 +451,23 @@ export function createVoiceAssistant({
   }
 
   async function startListening() {
+    // Ensure we never have overlapping capture sessions.
+    if (state === "processing") return;
     if (state === "speaking") {
       interruptSpeech();
-      return;
     }
     if (state === "listening") {
       stopListening(false);
       return;
     }
-    if (!settings.enabled) {
-      toast("Enable Voice Assistant in Settings → Voice Assistant first.", "err");
+    if (muted) {
+      toast("Microphone is muted. Unmute to speak.", "err");
       return;
     }
     const token = getToken();
     if (!token) {
       toast("Generate or paste a personal token first.", "err");
+      listeners.onError?.("Connect or generate a personal token first.");
       return;
     }
     // If Hub faster-whisper is not installed, fall back cleanly to browser SpeechRecognition.
@@ -523,6 +534,7 @@ export function createVoiceAssistant({
           sum += n * n;
         }
         const rms = Math.sqrt(sum / buf.length);
+        listeners.onLevel?.(Math.min(1, rms * 6));
         const now = Date.now();
         if (rms > 0.035) {
           heardSpeech = true;
@@ -531,7 +543,7 @@ export function createVoiceAssistant({
         if ((heardSpeech && now - lastVoiceAt >= timeoutMs) || now - startAt >= 15000) {
           stopListening(false);
         }
-      }, 100);
+      }, 80);
 
       recorder.start();
       setState("listening", "Listening…");
@@ -539,9 +551,13 @@ export function createVoiceAssistant({
       micPerm = err.name === "NotAllowedError" ? "denied" : micPerm;
       renderSettings();
       releaseCapture();
-      setState("error", "Microphone denied");
-      toast(`Microphone error: ${err.message}`, "err");
-      setTimeout(() => setState("idle"), 2500);
+      const errMsg = err.name === "NotAllowedError"
+        ? "Microphone permission denied. Allow mic access in browser settings."
+        : `Microphone error: ${err.message}`;
+      setState("error", errMsg);
+      listeners.onError?.(errMsg);
+      toast(errMsg, "err");
+      setTimeout(() => { if (state === "error") setState("idle"); }, 2800);
     }
   }
 
@@ -588,10 +604,15 @@ export function createVoiceAssistant({
       }
     }
     if (state === "speaking") setState("idle");
+    if (speakingResolve) {
+      const done = speakingResolve;
+      speakingResolve = null;
+      done();
+    }
   }
 
-  async function speak(text) {
-    if (!settings.enabled || !settings.tts_enabled) return;
+  async function speak(text, { force = false } = {}) {
+    if (!force && (!settings.enabled || !settings.tts_enabled)) return;
     const clean = String(text || "")
       .replace(/```[\s\S]*?```/g, " Code block omitted. ")
       .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
@@ -603,6 +624,18 @@ export function createVoiceAssistant({
     setState("speaking", "Speaking…");
 
     const token = getToken();
+    const finishSpeaking = () => {
+      if (state === "speaking") setState("idle");
+      if (speakingResolve) {
+        const done = speakingResolve;
+        speakingResolve = null;
+        done();
+      }
+    };
+    const donePromise = new Promise((resolve) => {
+      speakingResolve = resolve;
+    });
+
     if (engineStatus?.tts_available && token) {
       try {
         const blob = await api.speakText(token, clean);
@@ -613,22 +646,22 @@ export function createVoiceAssistant({
         audio.onended = () => {
           URL.revokeObjectURL(url);
           activeAudio = null;
-          setState("idle");
+          finishSpeaking();
         };
         audio.onerror = () => {
           URL.revokeObjectURL(url);
           activeAudio = null;
-          setState("idle");
+          finishSpeaking();
         };
         await audio.play();
-        return;
+        return donePromise;
       } catch {
         // Fall through to browser speechSynthesis
       }
     }
     if (!window.speechSynthesis) {
-      setState("idle");
-      return;
+      finishSpeaking();
+      return donePromise;
     }
     const utt = new SpeechSynthesisUtterance(clean);
     utt.lang = settings.language || "en-US";
@@ -637,9 +670,10 @@ export function createVoiceAssistant({
       const match = window.speechSynthesis.getVoices().find((v) => v.name === settings.voice_name);
       if (match) utt.voice = match;
     }
-    utt.onend = () => setState("idle");
-    utt.onerror = () => setState("idle");
+    utt.onend = finishSpeaking;
+    utt.onerror = finishSpeaking;
     window.speechSynthesis.speak(utt);
+    return donePromise;
   }
 
   function renderSettings() {
@@ -813,7 +847,23 @@ export function createVoiceAssistant({
     interruptSpeech,
     stopListening,
     startListening,
+    persistSettings,
     isTtsEnabled: () => settings.enabled && settings.tts_enabled,
     getState: () => state,
+    getSettings: () => ({ ...settings }),
+    getEngineStatus: () => (engineStatus ? { ...engineStatus } : null),
+    isWakeWordActive: () => Boolean(wakeWs),
+    isMuted: () => muted,
+    setMuted: (next) => {
+      muted = Boolean(next);
+      if (muted && state === "listening") stopListening(true);
+      if (muted) stopWakeWord();
+      else syncWakeWordLifecycle();
+    },
+    setListeners: ({ onState, onLevel, onError } = {}) => {
+      listeners.onState = onState || null;
+      listeners.onLevel = onLevel || null;
+      listeners.onError = onError || null;
+    },
   };
 }

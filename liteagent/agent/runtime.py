@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import re
@@ -41,14 +42,18 @@ from pydantic_ai.usage import UsageLimits
 from liteagent.agent.event_bus import SessionEventBus
 from liteagent.agent.intent import IntentDecision, classify_intent
 from liteagent.agent.mcp_client import MCPClientManager
+from liteagent.api.models import resolve_cached_model_provider_id
 from liteagent.config import Settings
 from liteagent.control.planner import AUTONOMOUS_SYSTEM_INSTRUCTIONS
 from liteagent.db import Database
 from liteagent.perf import is_trivial_greeting
-<<<<<<< HEAD
+from liteagent.providers.registry import AIProviderRegistry
 from liteagent.scheduler.notifications import NotificationService
 from liteagent.schemas import SSEDoneEvent, SSEErrorEvent, SSEStatusEvent, SSETokenEvent
+from liteagent.security import decrypt_secret, provider_auth_headers
 from liteagent.telemetry import RequestTrace, get_telemetry_store, infer_provider
+from liteagent.tools.execution import ToolExecutionService
+from liteagent.tools.registry import ToolRegistry
 
 _FAST_SYSTEM_PROMPT = (
     "You are LiteAgent, a fast, accurate, helpful local AI assistant. "
@@ -83,12 +88,6 @@ def should_use_fast_mode(
     if intent_kind != "general":
         return False
     return not bool(_AGENT_TOOL_KEYWORDS_RE.search(prompt))
-=======
-from liteagent.providers.registry import AIProviderRegistry
-from liteagent.schemas import SSEDoneEvent, SSEErrorEvent, SSEStatusEvent, SSETokenEvent
-from liteagent.tools.execution import ToolExecutionService
-from liteagent.tools.registry import ToolRegistry
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 
 
 def estimate_tokens(text: str) -> int:
@@ -157,11 +156,7 @@ def prune_history_to_budget(
         used += cost
 
     kept = list(reversed(kept_reversed))
-<<<<<<< HEAD
     total_turns = len(paired)
-=======
-    total_turns = sum(1 for m in messages if str(m.get("role", "user")) in {"user", "assistant"})
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
     if len(kept) < total_turns:
         kept.insert(
             0,
@@ -189,10 +184,7 @@ class RuntimeDeps:
     chunks: list[str]
     unattended: bool = False
     owner_id: str = "local-owner"
-<<<<<<< HEAD
-=======
     tool_service: ToolExecutionService | None = None
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 
 
 class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
@@ -362,35 +354,31 @@ class AgentRuntime:
         mcp_client: MCPClientManager,
         event_bus: SessionEventBus | None = None,
         model_factory: Callable[[str], Any] | None = None,
-<<<<<<< HEAD
         notifications: NotificationService | None = None,
-=======
         tool_registry: ToolRegistry | None = None,
         tool_service: ToolExecutionService | None = None,
         provider_registry: AIProviderRegistry | None = None,
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
     ) -> None:
         self.settings = settings
         self.db = db
         self.mcp_client = mcp_client
         self.event_bus = event_bus or SessionEventBus()
         self.model_factory = model_factory
-<<<<<<< HEAD
         self.notifications = notifications or NotificationService(
             event_bus=self.event_bus,
             ntfy_url=settings.ntfy_url,
             db=db,
         )
-=======
         self.tool_registry = tool_registry
         self.tool_service = tool_service
         self.provider_registry = provider_registry
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         self._active_tokens: dict[str, CancellationToken] = {}
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
         self._model_cache: dict[str, Any] = {}
         self._provider: OpenAIProvider | None = None
+        self._endpoint_providers: dict[tuple[str, str], OpenAIProvider] = {}
         self._fast_http: httpx.AsyncClient | None = None
+        self._endpoint_http: dict[tuple[str, str], httpx.AsyncClient] = {}
 
     async def _safe_notify(self, coro: Any) -> None:
         """Isolate notification delivery failures from AI task execution."""
@@ -460,20 +448,95 @@ class AgentRuntime:
         except Exception:
             pass
 
-    def _get_fast_http(self) -> httpx.AsyncClient:
-        if self._fast_http is None or self._fast_http.is_closed:
-            self._fast_http = httpx.AsyncClient(
-                base_url=self.settings.llm_base_url.rstrip("/"),
-                headers={"Authorization": "Bearer local-unused"},
+    async def _resolve_model_endpoint(
+        self,
+        model_name: str,
+    ) -> tuple[str, str, str, str, str]:
+        """Resolve (base_url, api_key, provider_type, provider_label, actual_model_name)."""
+        master_secret = self.settings.api_token.get_secret_value()
+        provider_row: dict[str, Any] | None = None
+        actual_model = model_name
+
+        if "::" in model_name:
+            pid, raw_name = model_name.split("::", 1)
+            row = await self.db.get_provider_with_secret(pid)
+            if row is not None and row.get("enabled"):
+                provider_row = row
+                actual_model = raw_name
+
+        if provider_row is None:
+            bound = await self.db.resolve_model_provider(model_name)
+            if bound is not None:
+                provider_row = bound
+                actual_model = str(bound.get("model_name") or model_name)
+
+        if provider_row is None:
+            cached_pid = resolve_cached_model_provider_id(model_name)
+            if cached_pid:
+                row = await self.db.get_provider_with_secret(cached_pid)
+                if row is not None and row.get("enabled"):
+                    provider_row = row
+
+        if provider_row is not None:
+            base_url = str(provider_row["base_url"]).rstrip("/")
+            api_key = decrypt_secret(
+                str(provider_row.get("api_key_encrypted") or ""),
+                master_secret,
+            ) or "local-unused"
+            ptype = str(provider_row.get("provider_type") or "openai_compat")
+            plabel = str(provider_row.get("name") or ptype)
+            return base_url, api_key, ptype, plabel, actual_model
+
+        default_url = self.settings.llm_base_url.rstrip("/")
+        return (
+            default_url,
+            self.settings.resolved_llm_api_key,
+            "ollama" if "11434" in default_url.lower() else "openai_compat",
+            infer_provider(default_url),
+            actual_model,
+        )
+
+    def _get_fast_http(
+        self,
+        *,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        provider_type: str = "openai_compat",
+    ) -> httpx.AsyncClient:
+        default_url = self.settings.llm_base_url.rstrip("/")
+        target_url = (base_url or default_url).rstrip("/")
+        target_key = (api_key or self.settings.resolved_llm_api_key).strip() or "local-unused"
+        if target_url == default_url and target_key == self.settings.resolved_llm_api_key:
+            if self._fast_http is None or self._fast_http.is_closed:
+                self._fast_http = httpx.AsyncClient(
+                    base_url=default_url,
+                    headers=self.settings.llm_auth_headers,
+                    timeout=httpx.Timeout(self.settings.task_timeout_seconds, connect=5.0),
+                    limits=httpx.Limits(max_connections=20, max_keepalive_connections=12),
+                )
+            return self._fast_http
+        key_hash = hashlib.sha256(target_key.encode("utf-8")).hexdigest()[:16]
+        cache_key = (target_url, key_hash)
+        client = self._endpoint_http.get(cache_key)
+        if client is None or client.is_closed:
+            headers = provider_auth_headers(provider_type, target_key)
+            client = httpx.AsyncClient(
+                base_url=target_url,
+                headers=headers,
                 timeout=httpx.Timeout(self.settings.task_timeout_seconds, connect=5.0),
-                limits=httpx.Limits(max_connections=20, max_keepalive_connections=12),
+                limits=httpx.Limits(max_connections=12, max_keepalive_connections=6),
             )
-        return self._fast_http
+            self._endpoint_http[cache_key] = client
+        return client
 
     async def close(self) -> None:
         """Close pooled HTTP client connections cleanly."""
         if self._fast_http is not None and not self._fast_http.is_closed:
             await self._fast_http.aclose()
+        for client in self._endpoint_http.values():
+            if not client.is_closed:
+                await client.aclose()
+        self._endpoint_http.clear()
 
     async def _stream_fast_mode(
         self,
@@ -518,13 +581,17 @@ class AgentRuntime:
         messages.append({"role": "user", "content": prompt})
         trace.prompt_ms = round((time.perf_counter() - t_prompt) * 1000.0, 2)
 
+        ep_url, ep_key, ep_type, ep_label, actual_model = await self._resolve_model_endpoint(
+            model_name
+        )
+        trace.provider = ep_label
         body: dict[str, Any] = {
-            "model": model_name,
+            "model": actual_model,
             "messages": messages,
             "stream": True,
             "temperature": temperature,
         }
-        if self.settings.disable_thinking and "qwen3" in model_name.lower():
+        if self.settings.disable_thinking and "qwen3" in actual_model.lower():
             body["reasoning_effort"] = "none"
 
         yield ServerSentEvent(
@@ -539,7 +606,7 @@ class AgentRuntime:
             ).model_dump(),
         )
 
-        client = self._get_fast_http()
+        client = self._get_fast_http(base_url=ep_url, api_key=ep_key, provider_type=ep_type)
         chunks: list[str] = []
         t_llm_start = time.perf_counter()
         first_tok_at: float | None = None
@@ -706,24 +773,38 @@ class AgentRuntime:
                 cancelled += 1
         return cancelled
 
-    def _build_model(self, model_name: str) -> Any:
+    def _build_model(
+        self,
+        model_name: str,
+        *,
+        base_url: str | None = None,
+        api_key: str | None = None,
+    ) -> Any:
         if self.model_factory is not None:
             return self.model_factory(model_name)
-        cached = self._model_cache.get(model_name)
+        default_url = self.settings.llm_base_url.rstrip("/")
+        target_url = (base_url or default_url).rstrip("/")
+        target_key = (api_key or self.settings.resolved_llm_api_key).strip() or "local-unused"
+        is_default = (
+            target_url == default_url and target_key == self.settings.resolved_llm_api_key
+        )
+        key_hash = hashlib.sha256(target_key.encode("utf-8")).hexdigest()[:16]
+        cache_key = f"{target_url}|{key_hash}|{model_name}"
+        cached = self._model_cache.get(cache_key)
         if cached is not None:
             return cached
-        if self.provider_registry is not None:
+        if is_default and self.provider_registry is not None:
             built = self.provider_registry.build_chat_model(model_name)
             if built is not None:
-                self._model_cache[model_name] = built
+                self._model_cache[cache_key] = built
                 return built
-        if self._provider is None:
-            self._provider = OpenAIProvider(
-                base_url=self.settings.llm_base_url,
-                api_key="local-unused",
-            )
-        model = OpenAIChatModel(model_name=model_name, provider=self._provider)
-        self._model_cache[model_name] = model
+        ep_key = (target_url, key_hash)
+        provider = self._endpoint_providers.get(ep_key)
+        if provider is None:
+            provider = OpenAIProvider(base_url=target_url, api_key=target_key)
+            self._endpoint_providers[ep_key] = provider
+        model = OpenAIChatModel(model_name=model_name, provider=provider)
+        self._model_cache[cache_key] = model
         return model
 
     async def _finish_direct_reply(
@@ -862,7 +943,6 @@ class AgentRuntime:
             ).model_dump(),
         )
 
-<<<<<<< HEAD
         # If the user already included a phone number (e.g. "Raman (+91 79863 44044)"),
         # skip contact lookup ambiguity and go straight to Tier 2 HITL send!
         if intent.recipient_phone:
@@ -875,40 +955,6 @@ class AgentRuntime:
             res_out, res_err = await self.mcp_client.execute_with_policy(
                 tool_name="whatsapp_resolve_contact",
                 raw_args={"name": recipient},
-=======
-        # Step 1: Tier 0 contact resolution (read-only).
-        res_out, res_err = await self.mcp_client.execute_with_policy(
-            tool_name="whatsapp_resolve_contact",
-            raw_args={"name": recipient},
-            task_run_id=task_run_id,
-            session_id=session_id,
-            step=1,
-            emit_event=_emit,
-            unattended=unattended,
-        )
-        while not emitted.empty():
-            yield emitted.get_nowait()
-
-        try:
-            lookup = (
-                json.loads(res_out) if not res_err else {"status": "unavailable", "reason": res_out}
-            )
-        except Exception:
-            lookup = {"status": "unavailable", "reason": res_out}
-
-        lstatus = lookup.get("status")
-        if lstatus == "ambiguous":
-            matches = lookup.get("matches") or []
-            lines = "\n".join(
-                f"- **{m.get('name')}** ({m.get('phone')}) — *{m.get('source', 'contacts')}*"
-                for m in matches
-            )
-            reply = (
-                f"Multiple contacts match **{recipient}**. Please specify which contact you "
-                f"want to message with:\n> {exact_msg}\n\n{lines}"
-            )
-            async for ev in self._finish_direct_reply(
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
                 task_run_id=task_run_id,
                 session_id=session_id,
                 step=1,
@@ -1502,8 +1548,12 @@ class AgentRuntime:
             and self.tool_registry.enabled_tools()
         ):
             toolsets.append(_RegistryPolicyToolset(self.tool_registry, allowed_tools=allowed_tools))
+        ep_url, ep_key, _ep_type, ep_label, actual_model = await self._resolve_model_endpoint(
+            model_name
+        )
+        trace.provider = ep_label
         agent: Agent[RuntimeDeps, str] = Agent(
-            model=self._build_model(model_name),
+            model=self._build_model(actual_model, base_url=ep_url, api_key=ep_key),
             deps_type=RuntimeDeps,
             instructions=sys_text,
             retries=2,
@@ -1523,10 +1573,7 @@ class AgentRuntime:
             chunks=chunks,
             unattended=unattended,
             owner_id=owner_id,
-<<<<<<< HEAD
-=======
             tool_service=self.tool_service,
->>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         )
 
         run_error: tuple[str, str] | None = None

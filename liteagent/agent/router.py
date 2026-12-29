@@ -62,7 +62,7 @@ class ModelRouter:
         self.settings = settings
         self._client = httpx.AsyncClient(
             base_url=settings.llm_base_url.rstrip("/"),
-            headers={"Authorization": "Bearer local-unused"},
+            headers=settings.llm_auth_headers,
             timeout=settings.router_timeout_seconds,
         )
 

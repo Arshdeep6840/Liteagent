@@ -18,18 +18,34 @@ class LiteAgentTokens {
   static const double radiusLg = 16;
   static const double radiusXl = 22;
 
-  // Brand & semantic colors
-  static const Color accent = Color(0xFF0EA5E9);
-  static const Color accentStrong = Color(0xFF0284C7);
+  // Brand & semantic colors (obsidian-cobalt glass palette)
+  static const Color accent = Color(0xFF3B82F6);
+  static const Color accentStrong = Color(0xFF2563EB);
+  static const Color accentPeriwinkle = Color(0xFF6366F1);
+  static const Color accentGlow = Color(0xFF60A5FA);
   static const Color success = Color(0xFF22C55E);
   static const Color warning = Color(0xFFF59E0B);
   static const Color danger = Color(0xFFEF4444);
 
-  // Dark palette
-  static const Color darkBg = Color(0xFF0B1120);
-  static const Color darkSurface = Color(0xFF111827);
-  static const Color darkSurfaceElevated = Color(0xFF1E293B);
-  static const Color darkBorder = Color(0xFF263348);
+  // Dark palette — midnight indigo & lavender aurora glass
+  static const Color darkBg = Color(0xFF0C102E);
+  static const Color darkSurface = Color(0xFF161C46);
+  static const Color darkSurfaceElevated = Color(0xFF202861);
+  static const Color darkBorder = Color(0xFF334085);
+
+  /// Signature glossy purple-blue-cyan gradient matching LiteAgent mobile design.
+  static const LinearGradient orbGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF7C3AED), Color(0xFF3B82F6), Color(0xFF22D3EE)],
+  );
+
+  /// Soft frosted lavender-white glass surface for home/chat cards.
+  static const LinearGradient lavenderCardGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xF0F4F6FF), Color(0xE8E9ECFF), Color(0xE6E0F2FF)],
+  );
 
   // Light palette
   static const Color lightBg = Color(0xFFF8FAFC);
@@ -103,8 +119,8 @@ ThemeData buildLiteAgentDarkTheme() {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: LiteAgentTokens.darkSurface,
-      indicatorColor: LiteAgentTokens.accent.withValues(alpha: 0.18),
+      backgroundColor: const Color(0xFF080D1A),
+      indicatorColor: LiteAgentTokens.accent.withValues(alpha: 0.22),
       height: 66,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);

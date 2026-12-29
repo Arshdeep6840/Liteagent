@@ -6,6 +6,7 @@ import { createPermissionsPanel } from "./permissions.js";
 import { createNotificationCenter } from "./notifications.js";
 import { createDeveloperProfileWidget } from "./profile.js";
 import { createVoiceAssistant } from "./voice.js";
+import { createVoiceOverlay } from "./voice_overlay.js";
 
 const STORAGE = {
   token: "liteagent_token",
@@ -513,18 +514,9 @@ async function refreshSessions() {
   }
 }
 
-// ==================== WELCOME SCREEN ====================
+// ==================== WELCOME SCREEN (HOME PAGE) ====================
 function renderWelcome() {
   const needsToken = !state.token;
-  const cardsHtml = QUICK_PROMPTS.map(
-    (p, idx) => `
-      <button type="button" class="prompt-card" data-qidx="${idx}">
-        <span class="prompt-card-icon">${icon(p.icon)}</span>
-        <span class="prompt-card-title">${escapeHtml(p.title)}</span>
-        <span class="prompt-card-desc">${escapeHtml(p.desc)}</span>
-      </button>`
-  ).join("");
-
   const tokenBanner = needsToken
     ? `<div class="welcome-token-card">
          ${icon("key", "icon-lg")}
@@ -539,23 +531,160 @@ function renderWelcome() {
        </div>`
     : "";
 
+  const robotSvg = `
+    <svg viewBox="0 0 180 180" class="la-hero-robot" aria-hidden="true">
+      <defs>
+        <linearGradient id="laHeadG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="100%" stop-color="#dbeafe"/>
+        </linearGradient>
+        <linearGradient id="laRingG" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#8b5cf6"/>
+          <stop offset="50%" stop-color="#3b82f6"/>
+          <stop offset="100%" stop-color="#22d3ee"/>
+        </linearGradient>
+      </defs>
+      <ellipse cx="90" cy="112" rx="76" ry="26" fill="none" stroke="url(#laRingG)" stroke-width="2.5" opacity="0.55" transform="rotate(-10 90 112)"/>
+      <ellipse cx="90" cy="112" rx="60" ry="19" fill="none" stroke="#38bdf8" stroke-width="1.6" opacity="0.45" transform="rotate(-10 90 112)"/>
+      <line x1="90" y1="26" x2="90" y2="48" stroke="#93c5fd" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="90" cy="22" r="9" fill="#38bdf8"/>
+      <circle cx="87" cy="19" r="3" fill="#fff"/>
+      <rect x="28" y="68" width="14" height="34" rx="7" fill="#3b82f6"/>
+      <rect x="138" y="68" width="14" height="34" rx="7" fill="#6366f1"/>
+      <rect x="38" y="46" width="104" height="78" rx="34" fill="url(#laHeadG)"/>
+      <rect x="52" y="61" width="76" height="48" rx="22" fill="#0f172a"/>
+      <rect x="66" y="75" width="15" height="20" rx="7.5" fill="#7dd3fc"/>
+      <rect x="99" y="75" width="15" height="20" rx="7.5" fill="#7dd3fc"/>
+      <path d="M80 99 Q90 107 100 99" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+      <rect x="58" y="128" width="64" height="32" rx="16" fill="url(#laHeadG)" opacity="0.92"/>
+      <circle cx="90" cy="144" r="6" fill="url(#laRingG)"/>
+    </svg>`;
+
+  const miniRobotSvg = `
+    <svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+      <line x1="32" y1="10" x2="32" y2="18" stroke="#60a5fa" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="32" cy="8" r="4" fill="#22d3ee"/>
+      <rect x="7" y="28" width="6" height="13" rx="3" fill="#3b82f6"/>
+      <rect x="51" y="28" width="6" height="13" rx="3" fill="#6366f1"/>
+      <rect x="12" y="18" width="40" height="30" rx="14" fill="#fff"/>
+      <rect x="18" y="24" width="28" height="18" rx="9" fill="#0f172a"/>
+      <rect x="23" y="29" width="5.5" height="8" rx="2.7" fill="#e0f2fe"/>
+      <rect x="35.5" y="29" width="5.5" height="8" rx="2.7" fill="#e0f2fe"/>
+    </svg>`;
+
+  const features = [
+    { ic: "message", cls: "p-violet", title: "AI Chat", desc: "Get instant answers, ideas and solutions.", cta: "Start chatting →", action: "focus" },
+    { ic: "mic", cls: "p-indigo", title: "Voice Assistant", desc: "Just say “Hey Lite” and let the magic happen.", cta: "Open voice →", action: "voice" },
+    { ic: "cpu", cls: "p-blue", title: "PC Control", desc: "Open apps, inspect status & automate workflows.", cta: "Check status →", prompt: "Get my PC system status" },
+    { ic: "wrench", cls: "p-purple", title: "Powerful Tools", desc: "Search web, news, workspace files & math.", cta: "List files →", prompt: "List files in my workspace" },
+    { ic: "spark", cls: "p-cyan", title: "Multi-Platform", desc: "On web, mobile & desktop. Always synced.", cta: "Open settings →", action: "settings" },
+  ];
+
   els.chat.innerHTML = `
-    <div class="welcome">
-      <div class="welcome-emblem">${icon("logo", "icon-lg")}</div>
-      <h1 class="welcome-title">How can LiteAgent help?</h1>
-      <p class="welcome-sub">Local-first AI agent with MCP tools, desktop automation, and 3-tier human-in-the-loop safety.</p>
+    <div class="la-home">
       ${tokenBanner}
-      <div class="prompt-grid">${cardsHtml}</div>
+
+      <section class="la-hero">
+        <div class="la-hero-left">
+          <div class="la-pill-eyebrow">${icon("spark", "icon-sm")} Your Smart AI Assistant</div>
+          <h1 class="la-hero-title">
+            Meet <span class="la-grad-text">LiteAgent</span><br/>
+            Your Personal AI Companion
+          </h1>
+          <p class="la-hero-sub">
+            Chat, search, create, and get things done — all with the power of local AI, across all your devices.
+          </p>
+          <div class="la-hero-checks">
+            <span>${icon("check", "icon-sm")} Voice &amp; Text AI</span>
+            <span>${icon("check", "icon-sm")} MCP Tools</span>
+            <span>${icon("check", "icon-sm")} Multi-Platform</span>
+            <span>${icon("check", "icon-sm")} 100% Local</span>
+          </div>
+          <div class="la-hero-ctas">
+            <button type="button" id="la-try-btn" class="la-cta-primary">▶ Try LiteAgent Now</button>
+            <button type="button" id="la-voice-btn" class="la-cta-ghost">${icon("mic", "icon-sm")} Say “Hey Lite”</button>
+            <a id="la-download-apk-btn" href="/download/android" download="LiteAgent.apk" class="la-cta-ghost" style="text-decoration:none;">${icon("smartphone", "icon-sm")} Download Android App</a>
+          </div>
+        </div>
+
+        <div class="la-hero-right">
+          <div class="la-orbit-wrap">
+            <span class="la-float-chip c1">${icon("message", "icon-sm")}</span>
+            <span class="la-float-chip c2">${icon("mic", "icon-sm")}</span>
+            <span class="la-float-chip c3">${icon("folder", "icon-sm")}</span>
+            <span class="la-float-chip c4">${icon("cpu", "icon-sm")}</span>
+            ${robotSvg}
+          </div>
+
+          <div class="la-mini-card">
+            ${miniRobotSvg}
+            <strong>How can I help you?</strong>
+            <div class="la-mini-actions">
+              <button type="button" id="la-mini-chat">${icon("message", "icon-sm")}<span>Chat</span></button>
+              <button type="button" id="la-mini-voice">${icon("mic", "icon-sm")}<span>Voice</span></button>
+              <button type="button" id="la-mini-settings">${icon("settings", "icon-sm")}<span>Settings</span></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="la-feature-grid" aria-label="LiteAgent features">
+        ${features.map((f, idx) => `
+          <button type="button" class="la-feature-card" data-fidx="${idx}">
+            <span class="la-feature-ic ${f.cls}">${icon(f.ic)}</span>
+            <span class="la-feature-title">${escapeHtml(f.title)}</span>
+            <span class="la-feature-desc">${escapeHtml(f.desc)}</span>
+            <span class="la-feature-cta">${escapeHtml(f.cta)}</span>
+          </button>`).join("")}
+      </section>
+
+      <section class="la-bottom-strip">
+        <div class="la-strip-main">
+          <span class="la-strip-tag">One Assistant. Everywhere.</span>
+          <h2>Smarter. Faster. <span class="la-grad-text">Together.</span></h2>
+          <p>Experience the power of LiteAgent across all your devices with private local execution and real-time streaming.</p>
+          <div class="la-platform-pills">
+            <span>${icon("globe", "icon-sm")} Web App</span>
+            <a href="/download/android" download="LiteAgent.apk" style="color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">${icon("smartphone", "icon-sm")} Mobile App (APK)</a>
+            <span>${icon("monitor", "icon-sm")} Desktop App</span>
+          </div>
+        </div>
+        <div class="la-strip-checks">
+          <span>${icon("check", "icon-sm")} Real-time SSE Responses</span>
+          <span>${icon("check", "icon-sm")} 3-Tier HITL Safety</span>
+          <span>${icon("check", "icon-sm")} Wake Word &amp; Voice</span>
+          <span>${icon("check", "icon-sm")} Secure &amp; Private</span>
+          <span>${icon("check", "icon-sm")} MCP Extensible</span>
+        </div>
+      </section>
     </div>`;
 
-  els.chat.querySelectorAll(".prompt-card").forEach((card) => {
+  const focusComposer = () => {
+    els.prompt.focus();
+    els.prompt.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  const openVoice = () => voiceOverlay?.open({ autoListen: true });
+  const runPrompt = (text) => {
+    els.prompt.value = text;
+    autoGrowPrompt();
+    updateSendEnabled();
+    els.composerForm.requestSubmit();
+  };
+
+  $("la-try-btn")?.addEventListener("click", focusComposer);
+  $("la-voice-btn")?.addEventListener("click", openVoice);
+  $("la-mini-chat")?.addEventListener("click", focusComposer);
+  $("la-mini-voice")?.addEventListener("click", openVoice);
+  $("la-mini-settings")?.addEventListener("click", () => openSettings());
+
+  els.chat.querySelectorAll(".la-feature-card").forEach((card) => {
     card.addEventListener("click", () => {
-      const p = QUICK_PROMPTS[Number(card.dataset.qidx)];
-      if (!p) return;
-      els.prompt.value = p.prompt;
-      autoGrowPrompt();
-      updateSendEnabled();
-      els.composerForm.requestSubmit();
+      const f = features[Number(card.dataset.fidx)];
+      if (!f) return;
+      if (f.prompt) runPrompt(f.prompt);
+      else if (f.action === "voice") openVoice();
+      else if (f.action === "settings") openSettings();
+      else focusComposer();
     });
   });
 
@@ -935,7 +1064,7 @@ async function submitPrompt(promptText, images = []) {
     return;
   }
 
-  if (els.chat.querySelector(".welcome")) els.chat.innerHTML = "";
+  if (els.chat.querySelector(".welcome, .la-home")) els.chat.innerHTML = "";
   const previewSrcs = images.map((im) => im.dataUrl);
   appendUserMessage(prompt, { images: previewSrcs });
 
@@ -1214,7 +1343,7 @@ async function openModelPopover(anchor) {
       els.modelPopover.innerHTML = `<div class="popover-head"><span class="popover-title">Models</span></div><div style="padding:12px;font-size:0.8rem;color:var(--text-muted);">No local models detected. Ensure Ollama is running.</div>`;
       return;
     }
-    const head = `<div class="popover-head"><span class="popover-title">Local Models</span><span style="font-size:0.68rem;color:${data.provider_reachable ? "var(--ok)" : "var(--warn)"};">${data.provider_reachable ? "Online" : "Unreachable"}</span></div>`;
+    const head = `<div class="popover-head"><span class="popover-title">Available Models</span><span style="font-size:0.68rem;color:${data.provider_reachable ? "var(--ok)" : "var(--warn)"};">${data.provider_reachable ? "Online" : "Unreachable"}</span></div>`;
     const rows = selectable
       .map((m) => {
         const isSel = m.id === active;
@@ -1793,6 +1922,7 @@ function startNewChat() {
 
 let profileWidget = null;
 let voiceAssistant = null;
+let voiceOverlay = null;
 let notificationCenter = null;
 
 // ==================== BOOT ====================
@@ -1803,6 +1933,23 @@ async function boot() {
   bindEvents();
   updateModelDisplay();
   renderWelcome();
+  void (async () => {
+    try {
+      const r = await fetch("/api/v1/downloads/android/info");
+      if (!r.ok) return;
+      const info = await r.json();
+      const pill = $("apk-size-pill");
+      const heroBtn = $("la-download-apk-btn");
+      const sideLink = $("download-apk-link");
+      if (info.available && info.size_mb > 0) {
+        if (pill) pill.textContent = `${info.size_mb} MB`;
+        if (heroBtn) heroBtn.title = `Download LiteAgent Android APK (${info.size_mb} MB, ${info.arch})`;
+        if (sideLink) sideLink.title = `Download LiteAgent Android APK (${info.size_mb} MB, ${info.arch})`;
+      } else {
+        if (pill) pill.textContent = "Soon";
+      }
+    } catch {}
+  })();
   notificationCenter = createNotificationCenter({
     api,
     icon,
@@ -1832,10 +1979,50 @@ async function boot() {
     settingsRoot: els.voicePanelRoot,
     toast,
     onCommand: (text) => {
+      if (voiceOverlay?.handleRecognizedCommand(text)) return;
       if (state.streaming) stopGeneration();
       submitPrompt(text, []);
     },
   });
+  voiceOverlay = createVoiceOverlay({
+    fabEl: $("voice-fab"),
+    voiceAssistant,
+    getToken: () => state.token,
+    getSessionId: () => state.sessionId,
+    setSessionId: (sid) => { state.sessionId = sid; },
+    getModelOverride: () => state.modelOverride,
+    getMaxSteps: () => state.maxSteps,
+    getTemperature: () => state.temperature,
+    toast,
+    onHistoryRefresh: () => { refreshSessions(); if (state.sessionId) selectSession(state.sessionId); },
+  });
+
+  // Wire collapsible Right Assistant Rail buttons (zero dead controls)
+  const rail = $("right-rail");
+  if (rail) {
+    rail.querySelectorAll("[data-rr-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const act = btn.dataset.rrAction;
+        if (act === "chat") {
+          els.prompt.focus();
+        } else if (act === "voice") {
+          voiceOverlay?.open({ autoListen: true });
+        } else if (act === "settings") {
+          openSettings();
+        }
+      });
+    });
+    rail.querySelectorAll("[data-rr-prompt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const text = btn.dataset.rrPrompt;
+        if (!text) return;
+        els.prompt.value = text;
+        autoGrowPrompt();
+        updateSendEnabled();
+        els.composerForm.requestSubmit();
+      });
+    });
+  }
 
   await Promise.all([checkHealth(), refreshIdentity()]);
   await refreshSessions();

@@ -20,10 +20,14 @@ from liteagent import __version__
 from liteagent.admin_events import get_admin_event_bus, publish_admin_event
 from liteagent.api.health import _LLM_PROBE_CACHE, _probe_llm
 from liteagent.api.metrics import _METRICS_CACHE
+from liteagent.api.models import invalidate_models_cache
 from liteagent.config import Settings, get_settings
 from liteagent.control.permissions import is_emergency_stopped
 from liteagent.security import (
+    decrypt_secret,
+    encrypt_secret,
     issue_admin_session,
+    provider_auth_headers,
     require_admin,
     revoke_admin_session,
 )
@@ -246,7 +250,11 @@ async def admin_overview(
     providers = await db.list_providers()
     models = await db.list_model_configs()
     devices = await db.list_devices()
-    llm_ok = await _probe_llm(settings.llm_base_url, client=http_client)
+    llm_ok = await _probe_llm(
+        settings.llm_base_url,
+        client=http_client,
+        headers=settings.llm_auth_headers,
+    )
     rss_mb = round(psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024), 2)
 
     return {
@@ -375,12 +383,15 @@ async def admin_list_providers(request: Request) -> dict[str, Any]:
 @router.post("/providers", status_code=status.HTTP_201_CREATED)
 async def admin_create_provider(body: ProviderCreate, request: Request) -> dict[str, Any]:
     db = request.app.state.db
+    master_secret = request.app.state.settings.api_token.get_secret_value()
+    encrypted = encrypt_secret(body.api_key or "", master_secret) if body.api_key else ""
     try:
         provider = await db.create_provider(
             name=body.name,
             provider_type=body.provider_type,
             base_url=body.base_url,
             api_key_masked=_mask_secret(body.api_key),
+            api_key_encrypted=encrypted,
             enabled=body.enabled,
             priority=body.priority,
             notes=body.notes,
@@ -390,6 +401,7 @@ async def admin_create_provider(body: ProviderCreate, request: Request) -> dict[
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Could not create provider: {exc}",
         ) from exc
+    invalidate_models_cache()
     await db.log_admin_audit(
         admin_id=_admin_actor(request),
         action="provider.create",
@@ -409,17 +421,21 @@ async def admin_update_provider(
     request: Request,
 ) -> dict[str, Any]:
     db = request.app.state.db
+    master_secret = request.app.state.settings.api_token.get_secret_value()
     masked = _mask_secret(body.api_key) if body.api_key is not None else None
+    encrypted = encrypt_secret(body.api_key, master_secret) if body.api_key is not None else None
     updated = await db.update_provider(
         provider_id,
         base_url=body.base_url,
         api_key_masked=masked,
+        api_key_encrypted=encrypted,
         enabled=body.enabled,
         priority=body.priority,
         notes=body.notes,
     )
     if updated is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Provider not found.")
+    invalidate_models_cache()
     await db.log_admin_audit(
         admin_id=_admin_actor(request),
         action="provider.update",
@@ -442,6 +458,7 @@ async def admin_delete_provider(provider_id: str, request: Request) -> dict[str,
     deleted = await db.delete_provider(provider_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Provider not found.")
+    invalidate_models_cache()
     await db.log_admin_audit(
         admin_id=_admin_actor(request),
         action="provider.delete",
@@ -456,9 +473,12 @@ async def admin_delete_provider(provider_id: str, request: Request) -> dict[str,
 @router.post("/providers/{provider_id}/test")
 async def admin_test_provider(provider_id: str, request: Request) -> dict[str, Any]:
     db = request.app.state.db
-    provider = await db.get_provider(provider_id)
+    provider = await db.get_provider_with_secret(provider_id)
     if provider is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Provider not found.")
+    master_secret = request.app.state.settings.api_token.get_secret_value()
+    raw_key = decrypt_secret(str(provider.get("api_key_encrypted") or ""), master_secret)
+    headers = provider_auth_headers(str(provider.get("provider_type") or ""), raw_key)
     probe_url = f"{str(provider['base_url']).rstrip('/')}/models"
     http_client = getattr(request.app.state, "http_client", None)
     t0 = time.perf_counter()
@@ -467,12 +487,12 @@ async def admin_test_provider(provider_id: str, request: Request) -> dict[str, A
     error = ""
     try:
         if http_client is not None:
-            resp = await http_client.get(probe_url)
+            resp = await http_client.get(probe_url, headers=headers)
         else:
             async with httpx.AsyncClient(timeout=2.5) as tmp:
-                resp = await tmp.get(probe_url)
+                resp = await tmp.get(probe_url, headers=headers)
         status_code = resp.status_code
-        ok = resp.status_code < 500
+        ok = resp.status_code < 400
     except (httpx.HTTPError, OSError) as exc:
         error = str(exc)
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -521,6 +541,7 @@ async def admin_create_model(body: ModelConfigCreate, request: Request) -> dict[
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Could not create model config: {exc}",
         ) from exc
+    invalidate_models_cache()
     await db.log_admin_audit(
         admin_id=_admin_actor(request),
         action="model.create",
@@ -549,6 +570,7 @@ async def admin_update_model(
     )
     if updated is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
+    invalidate_models_cache()
     await db.log_admin_audit(
         admin_id=_admin_actor(request),
         action="model.update",
@@ -567,6 +589,7 @@ async def admin_delete_model(model_id: str, request: Request) -> dict[str, Any]:
     deleted = await db.delete_model_config(model_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
+    invalidate_models_cache()
     await db.log_admin_audit(
         admin_id=_admin_actor(request),
         action="model.delete",
@@ -732,7 +755,11 @@ async def admin_system_health(request: Request) -> dict[str, Any]:
     vm = psutil.virtual_memory()
     disk = psutil.disk_usage(str(settings.workspace_root.resolve()))
     rss_mb = round(psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024), 2)
-    llm_ok = await _probe_llm(settings.llm_base_url, client=http_client)
+    llm_ok = await _probe_llm(
+        settings.llm_base_url,
+        client=http_client,
+        headers=settings.llm_auth_headers,
+    )
     return {
         "status": "ok" if getattr(request.app.state, "journal_mode", "") == "wal" else "degraded",
         "version": __version__,

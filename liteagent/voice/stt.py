@@ -68,7 +68,25 @@ class LazyWhisperSTT:
 
         def _run() -> str:
             model = self._ensure_loaded()
-            segments, _ = model.transcribe(io.BytesIO(audio_bytes))
-            return " ".join(seg.text.strip() for seg in segments if seg.text).strip()
+            kwargs: dict[str, Any] = {
+                "beam_size": 1,
+                "vad_filter": True,
+                "vad_parameters": {"min_silence_duration_ms": 400, "speech_pad_ms": 200},
+                "condition_on_previous_text": False,
+                "no_speech_threshold": 0.6,
+                "compression_ratio_threshold": 2.4,
+            }
+            if self.model_size.endswith(".en"):
+                kwargs["language"] = "en"
+            segments, _ = model.transcribe(io.BytesIO(audio_bytes), **kwargs)
+            cleaned: list[str] = []
+            for seg in segments:
+                text = (seg.text or "").strip()
+                if not text:
+                    continue
+                if getattr(seg, "no_speech_prob", 0.0) >= 0.7:
+                    continue
+                cleaned.append(text)
+            return " ".join(cleaned).strip()
 
         return await asyncio.to_thread(_run)

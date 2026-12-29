@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_ask_desc">LiteAgent Ask &amp; Chat shortcut with voice mic</string>
+    <string name="widget_voice_desc">Tap to speak to LiteAgent (Hey Lite)</string>
+    <string name="widget_actions_desc">Quick actions for Chat, Voice, PC Status &amp; Settings</string>
+</resources>

@@ -19,19 +19,23 @@ router = APIRouter(tags=["health"])
 _LLM_PROBE_CACHE: TTLCache[bool] = TTLCache(ttl_seconds=5.0, max_items=8)
 
 
-async def _probe_llm(base_url: str, client: httpx.AsyncClient | None = None) -> bool:
-    """Check local OpenAI-compatible LLM reachability with pooled client and 5s TTL cache."""
+async def _probe_llm(
+    base_url: str,
+    client: httpx.AsyncClient | None = None,
+    headers: dict[str, str] | None = None,
+) -> bool:
+    """Check OpenAI-compatible LLM reachability with pooled client and 5s TTL cache."""
     probe_url = f"{base_url.rstrip('/')}/models"
     found, cached = _LLM_PROBE_CACHE.get(probe_url)
     if found and cached is not None:
         return cached
     try:
         if client is not None:
-            resp = await client.get(probe_url)
+            resp = await client.get(probe_url, headers=headers)
             ok = resp.status_code < 500
         else:
             async with httpx.AsyncClient(timeout=1.5) as tmp:
-                resp = await tmp.get(probe_url)
+                resp = await tmp.get(probe_url, headers=headers)
                 ok = resp.status_code < 500
     except (httpx.HTTPError, OSError):
         ok = False
@@ -47,7 +51,11 @@ async def health_check(
     """Return Hub liveness, LLM reachability, RSS memory, WAL status, and MCP count."""
     rss_mb = round(psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024), 2)
     http_client = getattr(request.app.state, "http_client", None)
-    llm_reachable = await _probe_llm(settings.llm_base_url, client=http_client)
+    llm_reachable = await _probe_llm(
+        settings.llm_base_url,
+        client=http_client,
+        headers=settings.llm_auth_headers,
+    )
 
     mcp_client = getattr(request.app.state, "mcp_client", None)
     db = getattr(request.app.state, "db", None)
