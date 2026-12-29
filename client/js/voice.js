@@ -1,5 +1,6 @@
 // Modular Web Voice Assistant & "Hey Lite" Wake Word controller (zero fake detection).
 import { api } from "./api.js";
+import { wsUrl } from "./config.js";
 import { icon } from "./icons.js";
 import { escapeHtml } from "./markdown.js";
 
@@ -289,8 +290,7 @@ export function createVoiceAssistant({
     if (!token || !navigator.mediaDevices?.getUserMedia) return;
 
     try {
-      const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${proto}//${location.host}/api/v1/voice/wakeword`);
+      const ws = new WebSocket(wsUrl("/api/v1/voice/wakeword"));
       ws.binaryType = "arraybuffer";
       wakeWs = ws;
 

@@ -18,6 +18,7 @@ RUN uv sync --frozen --no-dev \
 ENV LITEAGENT_HOST=0.0.0.0 \
     LITEAGENT_PORT=8000 \
     LITEAGENT_ALLOW_NON_LOOPBACK=true \
+    LITEAGENT_HOST_CONTROL_ENABLED=false \
     LITEAGENT_DB_PATH=/app/data/liteagent.db \
     LITEAGENT_WORKSPACE_ROOT=/app/workspace
 

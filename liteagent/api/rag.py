@@ -25,7 +25,13 @@ async def ingest_rag(
     """Ingest uploaded file or JSON {path} via the concurrency=1 RAG worker."""
     rag_store = request.app.state.rag_store
     if file is not None:
-        raw_bytes = await file.read()
+        max_bytes = request.app.state.settings.max_request_bytes
+        raw_bytes = await file.read(max_bytes + 1)
+        if len(raw_bytes) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Uploaded file exceeds maximum allowed size ({max_bytes} bytes).",
+            )
         try:
             doc = await rag_store.ingest_bytes(
                 file.filename or "uploaded.txt",

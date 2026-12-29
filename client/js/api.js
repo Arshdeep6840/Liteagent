@@ -1,9 +1,12 @@
-// Centralized LiteAgent Hub API client with ngrok header & clean errors.
+// Centralized LiteAgent Hub API client with decoupled API base, ngrok header & clean errors.
+import { apiUrl, getApiBase } from "./config.js";
 
 function baseHeaders(token = "", extra = {}) {
   const h = { ...extra };
   if (token) h.Authorization = `Bearer ${token}`;
-  if (typeof location !== "undefined" && location.hostname.includes("ngrok")) {
+  const host = typeof location !== "undefined" ? location.hostname : "";
+  const base = getApiBase();
+  if (host.includes("ngrok") || base.includes("ngrok")) {
     h["ngrok-skip-browser-warning"] = "true";
   }
   return h;
@@ -26,7 +29,7 @@ async function parseError(resp) {
 
 async function request(path, { method = "GET", token = "", body = undefined, signal = undefined } = {}) {
   const headers = baseHeaders(token, body !== undefined ? { "Content-Type": "application/json" } : {});
-  const resp = await fetch(path, {
+  const resp = await fetch(apiUrl(path), {
     method,
     headers,
     signal,
@@ -247,7 +250,7 @@ export const api = {
   async transcribeAudio(token, blob, filename = "command.webm") {
     const fd = new FormData();
     fd.append("file", blob, filename);
-    const resp = await fetch("/api/v1/voice/transcribe", {
+    const resp = await fetch(apiUrl("/api/v1/voice/transcribe"), {
       method: "POST",
       headers: baseHeaders(token),
       body: fd,
@@ -257,7 +260,7 @@ export const api = {
   },
 
   async speakText(token, text) {
-    const resp = await fetch("/api/v1/voice/speak", {
+    const resp = await fetch(apiUrl("/api/v1/voice/speak"), {
       method: "POST",
       headers: baseHeaders(token, { "Content-Type": "application/json" }),
       body: JSON.stringify({ text }),
@@ -267,7 +270,7 @@ export const api = {
   },
 
   async streamChat(token, payload, { signal, onEvent }) {
-    const resp = await fetch("/api/v1/chat/stream", {
+    const resp = await fetch(apiUrl("/api/v1/chat/stream"), {
       method: "POST",
       headers: baseHeaders(token, { "Content-Type": "application/json" }),
       signal,

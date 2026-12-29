@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LiteAgent — Admin Panel</title>
   <link rel="icon" type="image/png" href="/assets/liteagent-icon.png" />
+  <script src="/js/runtime-config.js"></script>
   <link rel="apple-touch-icon" href="/assets/liteagent-icon.png" />
   <style>
     :root {
@@ -289,13 +290,15 @@
     const daysEl = document.getElementById("days-filter");
     const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
+    const API_BASE = ((window.__LITEAGENT_CONFIG__ && window.__LITEAGENT_CONFIG__.apiBaseUrl) || localStorage.getItem("liteagent_api_base") || "").trim().replace(/\/+$/, "");
+    const apiUrl = (p) => (/^https?:\/\//i.test(p) ? p : (API_BASE ? `${API_BASE}${p.startsWith("/") ? p : "/" + p}` : p));
     function headers(extra = {}) {
       const h = { "Authorization": `Bearer ${token}`, ...extra };
-      if (location.hostname.includes("ngrok")) h["ngrok-skip-browser-warning"] = "true";
+      if (location.hostname.includes("ngrok") || API_BASE.includes("ngrok")) h["ngrok-skip-browser-warning"] = "true";
       return h;
     }
     async function api(path, opts = {}) {
-      const r = await fetch(path, { ...opts, headers: headers(opts.headers || {}) });
+      const r = await fetch(apiUrl(path), { ...opts, headers: headers(opts.headers || {}) });
       if (r.status === 401 || r.status === 403) {
         localStorage.removeItem("liteagent_admin_token");
         token = "";
@@ -320,8 +323,8 @@
         const p = document.getElementById("adm-pass").value;
         try {
           const h = { "Content-Type": "application/json" };
-          if (location.hostname.includes("ngrok")) h["ngrok-skip-browser-warning"] = "true";
-          const r = await fetch("/api/v1/admin/login", { method: "POST", headers: h, body: JSON.stringify({ username: u, password: p }) });
+          if (location.hostname.includes("ngrok") || API_BASE.includes("ngrok")) h["ngrok-skip-browser-warning"] = "true";
+          const r = await fetch(apiUrl("/api/v1/admin/login"), { method: "POST", headers: h, body: JSON.stringify({ username: u, password: p }) });
           const d = await r.json().catch(() => ({}));
           if (!r.ok) { showAuth(d.detail || "Login failed."); return; }
           token = d.access_token;
@@ -753,7 +756,7 @@
             </div>
             <div class="card" style="margin-top:14px;"><strong>Daily Requests</strong>${barChartSvg(d.daily_requests, "date", "count")}</div>`;
           document.getElementById("csv-btn").onclick = async () => {
-            const r = await fetch(`/api/v1/admin/analytics/export?days=${days}`, { headers: headers() });
+            const r = await fetch(apiUrl(`/api/v1/admin/analytics/export?days=${days}`), { headers: headers() });
             const blob = await r.blob();
             const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `liteagent_analytics_${days}d.csv`; a.click();
           };
@@ -1161,7 +1164,7 @@
             const fd = new FormData();
             fd.append("file", f);
             try {
-              const r = await fetch("/api/v1/admin/profile/avatar", { method: "POST", headers: headers(), body: fd });
+              const r = await fetch(apiUrl("/api/v1/admin/profile/avatar"), { method: "POST", headers: headers(), body: fd });
               const data = await r.json().catch(() => ({}));
               if (!r.ok) { setMsg(data.detail || "Upload failed.", true); return; }
               currentAvatarUrl = data.avatar_url || "";
@@ -1283,7 +1286,7 @@
       sseCtrl = new AbortController();
       updateLivePill(reconnectAttempt > 0 ? "RECONNECTING" : "CONNECTING", "b-warn");
       try {
-        const resp = await fetch("/api/v1/admin/events", {
+        const resp = await fetch(apiUrl("/api/v1/admin/events"), {
           headers: headers(),
           signal: sseCtrl.signal,
         });
@@ -1379,7 +1382,7 @@
     document.getElementById("logout-btn").onclick = async () => {
       stopAdminStream();
       if (token) {
-        try { await fetch("/api/v1/admin/logout", { method: "POST", headers: headers() }); } catch {}
+        try { await fetch(apiUrl("/api/v1/admin/logout"), { method: "POST", headers: headers() }); } catch {}
       }
       token = ""; localStorage.removeItem("liteagent_admin_token"); showAuth("Signed out.");
     };

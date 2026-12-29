@@ -1,0 +1,50 @@
+# Production Docker Compose for persistent LiteAgent Hub hosting.
+# Frontend (Web + Admin Dashboard) deploys separately to Vercel Free using vercel.json.
+# Persistent SQLite WAL database & user workspaces live in named Docker volumes.
+
+services:
+  liteagent-hub:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.hub
+    container_name: liteagent-hub
+    restart: unless-stopped
+    stop_grace_period: 20s
+    env_file:
+      - .env
+    environment:
+      LITEAGENT_HOST: 0.0.0.0
+      LITEAGENT_ALLOW_NON_LOOPBACK: "true"
+      LITEAGENT_PORT: ${PORT:-8000}
+      LITEAGENT_DB_PATH: /app/data/liteagent.db
+      LITEAGENT_WORKSPACE_ROOT: /app/workspace
+      # Headless cloud containers disable local GUI/ADB/WhatsApp host bridges by default.
+      # Set to "true" ONLY when running on your own PC/mini-PC with desktop access.
+      LITEAGENT_HOST_CONTROL_ENABLED: ${LITEAGENT_HOST_CONTROL_ENABLED:-false}
+      # Set to "false" on extra replicas so APScheduler does not run duplicate jobs.
+      LITEAGENT_SCHEDULER_ENABLED: ${LITEAGENT_SCHEDULER_ENABLED:-true}
+      LITEAGENT_LLM_BASE_URL: ${LITEAGENT_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Keep bound to 127.0.0.1 behind Nginx/Caddy/Traefik/Tailscale TLS reverse proxy.
+      - "${LITEAGENT_PUBLISH_ADDR:-127.0.0.1}:${PORT:-8000}:${PORT:-8000}"
+    volumes:
+      - liteagent_data:/app/data
+      - liteagent_workspace:/app/workspace
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, urllib.request; p=os.getenv('PORT') or os.getenv('LITEAGENT_PORT','8000'); urllib.request.urlopen(f'http://127.0.0.1:{p}/api/v1/health', timeout=4)",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  liteagent_data:
+  liteagent_workspace:

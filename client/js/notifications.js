@@ -2,6 +2,7 @@
 // - Lists/filters/reads/clears notifications via protected /api/v1/notifications
 // - Streams live per-user events over authenticated SSE with reconnect + resync
 // - Surfaces browser/system notifications, an in-app chime, and approval actions
+import { apiUrl, getApiBase } from "./config.js";
 
 const DEVICE_KEY_STORAGE = "liteagent_notification_device_key";
 
@@ -753,12 +754,14 @@ export function createNotificationCenter({
     state.abortCtrl = ctrl;
     setStatus("Connecting...");
     try {
-      const resp = await fetch("/api/v1/notifications/events", {
+      const resp = await fetch(apiUrl("/api/v1/notifications/events"), {
         method: "GET",
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: "text/event-stream",
-          ...(location.hostname.includes("ngrok") ? { "ngrok-skip-browser-warning": "true" } : {}),
+          ...(location.hostname.includes("ngrok") || getApiBase().includes("ngrok")
+            ? { "ngrok-skip-browser-warning": "true" }
+            : {}),
         },
         signal: ctrl.signal,
         cache: "no-store",

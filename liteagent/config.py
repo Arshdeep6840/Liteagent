@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -23,8 +24,28 @@ class Settings(BaseSettings):
     )
 
     host: str = Field(default="127.0.0.1")
-    port: int = Field(default=8000, ge=1, le=65535)
+    port: int = Field(
+        default=8000,
+        ge=1,
+        le=65535,
+        validation_alias=AliasChoices("LITEAGENT_PORT", "PORT"),
+    )
     allow_non_loopback: bool = Field(default=False)
+    scheduler_enabled: bool = Field(
+        default=True,
+        description="Enable APScheduler and folder watcher (set false on extra replicas).",
+    )
+    max_request_bytes: int = Field(
+        default=25 * 1024 * 1024,
+        ge=1024,
+        le=250 * 1024 * 1024,
+        description="Maximum HTTP request body size in bytes.",
+    )
+    rate_limit_enabled: bool = Field(
+        default=True,
+        description="Enable in-memory rate limiting on auth and token-generation endpoints.",
+    )
+    auth_rate_limit_per_minute: int = Field(default=20, ge=1, le=1000)
     api_token: SecretStr = Field(..., description="Minimum 32-character Bearer API token.")
     admin_username: str = Field(default="admin", min_length=1, max_length=64)
     admin_password: SecretStr | None = Field(
@@ -50,7 +71,7 @@ class Settings(BaseSettings):
     heavy_model: str | None = Field(default=None)
     fast_model: str = Field(default="qwen3:4b")
     vision_model: str = Field(default="qwen3-vl:8b")
-    cors_origins: list[str] = Field(
+    cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: [
             "http://127.0.0.1:8000",
             "http://localhost:8000",
@@ -106,6 +127,24 @@ class Settings(BaseSettings):
         if len(secret) < 32:
             raise ValueError("LITEAGENT_API_TOKEN must be at least 32 characters long.")
         return SecretStr(secret)
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: object) -> list[str]:
+        """Accept JSON array or comma-separated origin list from env."""
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                import json
+
+                parsed = json.loads(raw)
+                return [str(o).strip() for o in parsed if str(o).strip()]
+            return [o.strip() for o in raw.split(",") if o.strip()]
+        if isinstance(value, list):
+            return [str(o).strip() for o in value if str(o).strip()]
+        return []
 
     @field_validator("cors_origins")
     @classmethod

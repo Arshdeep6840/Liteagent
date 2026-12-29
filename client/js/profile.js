@@ -1,5 +1,6 @@
 // Global Developer Profile / My Identity widget with live SSE sync.
 import { api } from "./api.js";
+import { apiUrl } from "./config.js";
 import { icon } from "./icons.js";
 import { escapeHtml } from "./markdown.js";
 
@@ -181,7 +182,7 @@ export function createDeveloperProfileWidget({ buttonEl, modalEl, bodyEl, closeB
     stopStream();
     sseCtrl = new AbortController();
     try {
-      const resp = await fetch("/api/v1/profile/events", {
+      const resp = await fetch(apiUrl("/api/v1/profile/events"), {
         headers: api.headers(),
         signal: sseCtrl.signal,
       });

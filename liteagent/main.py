@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,7 +13,7 @@ import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from liteagent import __version__
@@ -156,7 +157,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         watch_dirs=[settings.workspace_root],
         notifications=notifications,
     )
-    await scheduler.start()
+    if settings.scheduler_enabled:
+        await scheduler.start()
 
     app.state.settings = settings
     app.state.db = db
@@ -225,19 +227,61 @@ app.add_middleware(
     allow_origins=_default_cors_origins(),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "If-None-Match", "ngrok-skip-browser-warning"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "If-None-Match",
+        "X-Request-ID",
+        "Accept",
+        "Cache-Control",
+        "ngrok-skip-browser-warning",
+    ],
 )
+
+_AUTH_RATE_LIMITED_PATHS = frozenset({"/api/v1/admin/login", "/api/v1/tokens/generate"})
+_RATE_BUCKETS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
 
 @app.middleware("http")
-async def add_perf_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
-    """Attach X-Request-ID and X-Process-Time-Ms headers for latency diagnostics."""
+async def security_and_limits_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
+    """Enforce body size limits, auth rate limiting, security headers, and perf diagnostics."""
+    try:
+        cfg = get_settings()
+    except Exception:
+        cfg = None
+
+    if cfg is not None:
+        cl_header = request.headers.get("content-length")
+        if cl_header and cl_header.isdigit() and int(cl_header) > cfg.max_request_bytes:
+            return JSONResponse(
+                status_code=413,
+                content={"detail": f"Request body exceeds {cfg.max_request_bytes} bytes."},
+            )
+        if cfg.rate_limit_enabled and request.url.path in _AUTH_RATE_LIMITED_PATHS:
+            if request.method == "POST":
+                client_ip = request.client.host if request.client else "unknown"
+                bucket = _RATE_BUCKETS[(client_ip, request.url.path)]
+                now = time.monotonic()
+                window_start = now - 60.0
+                while bucket and bucket[0] < window_start:
+                    bucket.popleft()
+                if len(bucket) >= cfg.auth_rate_limit_per_minute:
+                    return JSONResponse(
+                        status_code=429,
+                        headers={"Retry-After": "60"},
+                        content={"detail": "Too many requests. Please wait a minute and retry."},
+                    )
+                bucket.append(now)
+
     request_id = request.headers.get("X-Request-ID") or uuid4().hex[:12]
     t0 = time.perf_counter()
     response = await call_next(request)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     return response
 
 

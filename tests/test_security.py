@@ -131,3 +131,27 @@ def test_llm_api_key_and_docker_networking_config() -> None:
     assert 'LITEAGENT_ALLOW_NON_LOOPBACK: "true"' in compose
     assert "host.docker.internal:host-gateway" in compose
     assert '"127.0.0.1:8000:8000"' in compose
+
+
+def test_production_deployment_configs_and_cors_csv(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    monkeypatch.setenv("PORT", "9123")
+    monkeypatch.setenv(
+        "LITEAGENT_CORS_ORIGINS",
+        "https://liteagent.vercel.app, https://app.example.com",
+    )
+    cfg = Settings(api_token=VALID_TOKEN, scheduler_enabled=False)
+    assert cfg.port == 9123
+    assert cfg.cors_origins == ["https://liteagent.vercel.app", "https://app.example.com"]
+    assert cfg.scheduler_enabled is False
+
+    repo_root = Path(__file__).resolve().parents[1]
+    vercel = json.loads((repo_root / "vercel.json").read_text(encoding="utf-8"))
+    assert vercel["outputDirectory"] == "client"
+    assert any(r["source"] == "/admin/(.*)" for r in vercel["rewrites"])
+    assert (repo_root / ".dockerignore").is_file()
+    assert (repo_root / "docker-compose.yml").is_file()
+    assert (repo_root / "client" / "js" / "config.js").is_file()
+    assert (repo_root / "client" / "js" / "runtime-config.js").is_file()
+    assert (repo_root / "docs" / "DEPLOYMENT.md").is_file()

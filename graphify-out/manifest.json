@@ -60,9 +60,9 @@
     "semantic_hash": ""
   },
   "liteagent/config.py": {
-    "mtime": 1798565989.419226,
-    "seen": 1798566329.9189725,
-    "ast_hash": "c8101abb824da9634a77c687f8bf74ea",
+    "mtime": 1798567143.8839688,
+    "seen": 1798567176.0809743,
+    "ast_hash": "d192bcf1953dd4c384972f39eadc23b3",
     "semantic_hash": ""
   },
   "liteagent/db.py": {
@@ -72,9 +72,9 @@
     "semantic_hash": ""
   },
   "liteagent/main.py": {
-    "mtime": 1798566620.2933128,
-    "seen": 1798566698.5909424,
-    "ast_hash": "085ec4cdd7872a5e6519e12c6e051995",
+    "mtime": 1798566937.0983782,
+    "seen": 1798567082.5807986,
+    "ast_hash": "8263de54c41f419260d8d52979be1f10",
     "semantic_hash": ""
   },
   "liteagent/schemas.py": {
@@ -138,9 +138,9 @@
     "semantic_hash": ""
   },
   "tests/test_security.py": {
-    "mtime": 1798565989.8636928,
-    "seen": 1798566329.9670029,
-    "ast_hash": "2addd3ba7162ffd213aba45183ef0789",
+    "mtime": 1798567050.9368525,
+    "seen": 1798567082.6186259,
+    "ast_hash": "cb63d72f29b6cb22e8f829264f6f4a5d",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -156,9 +156,9 @@
     "semantic_hash": ""
   },
   "client/index.html": {
-    "mtime": 1798566621.4993143,
-    "seen": 1798566698.7016547,
-    "ast_hash": "36bb2cb8c7b42ef75aea3ea1d5726bbc",
+    "mtime": 1798567001.899376,
+    "seen": 1798567082.684944,
+    "ast_hash": "cb920b4f5f4a5615f647a3179288befc",
     "semantic_hash": ""
   },
   "app/lib/core/api_client.dart": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "liteagent/api/rag.py": {
-    "mtime": 1798553665.9031446,
-    "seen": 1798554449.228173,
-    "ast_hash": "4a37c7ea3fdff669c9ea73e6c56be063",
+    "mtime": 1798566937.354537,
+    "seen": 1798567082.5807986,
+    "ast_hash": "f266fab1ab5e425d54ecc2d3fa8ef3c7",
     "semantic_hash": ""
   },
   "liteagent/api/tools.py": {
@@ -1956,9 +1956,9 @@
     "semantic_hash": ""
   },
   "client/admin/index.html": {
-    "mtime": 1798566197.5283675,
-    "seen": 1798566330.0576649,
-    "ast_hash": "f220a053e96782531c4019a281852220",
+    "mtime": 1798567002.5160632,
+    "seen": 1798567082.684944,
+    "ast_hash": "cb0fdf298f0f6805ffc74af8f6a260f9",
     "semantic_hash": ""
   },
   "liteagent/api/tokens.py": {
@@ -1986,15 +1986,15 @@
     "semantic_hash": ""
   },
   "client/js/api.js": {
-    "mtime": 1798343621.1390944,
-    "seen": 1798554449.214735,
-    "ast_hash": "6d5247b3a08764cedc2027137a4df23c",
+    "mtime": 1798566984.94238,
+    "seen": 1798567082.5646417,
+    "ast_hash": "3541dfed1a7dc999ef31ddfccda9e95d",
     "semantic_hash": ""
   },
   "client/js/app.js": {
-    "mtime": 1798566646.9393287,
-    "seen": 1798566698.565417,
-    "ast_hash": "96a5d2019a5fac1bc4dcd3f86480727f",
+    "mtime": 1798567002.2473562,
+    "seen": 1798567082.5646417,
+    "ast_hash": "3a5a5f605a6bc3047d1b4713b10ced6d",
     "semantic_hash": ""
   },
   "client/js/icons.js": {
@@ -2142,9 +2142,9 @@
     "semantic_hash": ""
   },
   "client/js/profile.js": {
-    "mtime": 1798306305.4978426,
-    "seen": 1798306487.9830742,
-    "ast_hash": "67bee0b9b2d81a3385fdb7c1251c2391",
+    "mtime": 1798566985.6981578,
+    "seen": 1798567082.5646417,
+    "ast_hash": "3f71b6b002dc5c9b37992051691f922b",
     "semantic_hash": ""
   },
   "liteagent/api/profile.py": {
@@ -2256,15 +2256,15 @@
     "semantic_hash": ""
   },
   "client/js/notifications.js": {
-    "mtime": 1798343707.4027083,
-    "seen": 1798554449.214735,
-    "ast_hash": "9c62ab3efe3a9696e161ddf24b0ac203",
+    "mtime": 1798566985.3954968,
+    "seen": 1798567082.5646417,
+    "ast_hash": "b8dc0e657a4dafdcc55c17d9245dcac1",
     "semantic_hash": ""
   },
   "client/js/voice.js": {
-    "mtime": 1798558772.8911817,
-    "seen": 1798558864.995877,
-    "ast_hash": "1b0614aaab046419938909c894efd0ef",
+    "mtime": 1798566985.9512844,
+    "seen": 1798567082.5646417,
+    "ast_hash": "b173beca913e53dc6b6882bf13afb473",
     "semantic_hash": ""
   },
   "liteagent/api/data.py": {
@@ -2517,6 +2517,42 @@
     "mtime": 1798564741.6468172,
     "seen": 1798565166.0040138,
     "ast_hash": "9cc0affe2f24276790b9a872f2c47afa",
+    "semantic_hash": ""
+  },
+  "client/js/config.js": {
+    "mtime": 1798566984.0169628,
+    "seen": 1798567082.5646417,
+    "ast_hash": "777c784984dee3aaa501bbad8a11d558",
+    "semantic_hash": ""
+  },
+  "client/js/runtime-config.js": {
+    "mtime": 1798566984.244463,
+    "seen": 1798567082.5646417,
+    "ast_hash": "2c88792e6f23078b2969c5492265a3b6",
+    "semantic_hash": ""
+  },
+  "docker-compose.yml": {
+    "mtime": 1798567034.1923525,
+    "seen": 1798567082.5742738,
+    "ast_hash": "30008bf9383aaf18840ba2c8bd28f629",
+    "semantic_hash": ""
+  },
+  "scripts/build_vercel_config.sh": {
+    "mtime": 1798566984.6931608,
+    "seen": 1798567082.5938575,
+    "ast_hash": "c34704167a66a3cbde21291eca559f7c",
+    "semantic_hash": ""
+  },
+  "vercel.json": {
+    "mtime": 1798566984.4811182,
+    "seen": 1798567082.620628,
+    "ast_hash": "ecd32b9bbd16990ea8eb06f2318e4e30",
+    "semantic_hash": ""
+  },
+  "docs/DEPLOYMENT.md": {
+    "mtime": 1798567034.9731822,
+    "seen": 1798567082.684944,
+    "ast_hash": "56e258eaa34ae7409adb941b50b9f9f3",
     "semantic_hash": ""
   }
 }

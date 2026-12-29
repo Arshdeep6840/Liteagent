@@ -1,5 +1,6 @@
 // LiteAgent Web Workspace — Modular UI Controller (zero mock data, real SSE & APIs).
 import { api } from "./api.js";
+import { apiUrl } from "./config.js";
 import { icon } from "./icons.js";
 import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { createPermissionsPanel } from "./permissions.js";
@@ -603,7 +604,7 @@ function renderWelcome() {
           <div class="la-hero-ctas">
             <button type="button" id="la-try-btn" class="la-cta-primary">▶ Try LiteAgent Now</button>
             <button type="button" id="la-voice-btn" class="la-cta-ghost">${icon("mic", "icon-sm")} Say “Hey Lite”</button>
-            <a id="la-download-apk-btn" href="/download/android" download="LiteAgent.apk" class="la-cta-ghost" style="text-decoration:none;">${icon("smartphone", "icon-sm")} Download Android App</a>
+            <a id="la-download-apk-btn" href="${escapeHtml(apiUrl("/download/android"))}" download="LiteAgent.apk" class="la-cta-ghost" style="text-decoration:none;">${icon("smartphone", "icon-sm")} Download Android App</a>
           </div>
         </div>
 
@@ -645,7 +646,7 @@ function renderWelcome() {
           <p>Experience the power of LiteAgent across all your devices with private local execution and real-time streaming.</p>
           <div class="la-platform-pills">
             <span>${icon("globe", "icon-sm")} Web App</span>
-            <a href="/download/android" download="LiteAgent.apk" style="color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">${icon("smartphone", "icon-sm")} Mobile App (APK)</a>
+            <a href="${escapeHtml(apiUrl("/download/android"))}" download="LiteAgent.apk" style="color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">${icon("smartphone", "icon-sm")} Mobile App (APK)</a>
             <span>${icon("monitor", "icon-sm")} Desktop App</span>
           </div>
         </div>
@@ -1934,13 +1935,15 @@ async function boot() {
   updateModelDisplay();
   renderWelcome();
   void (async () => {
+    const apkHref = apiUrl("/download/android");
+    const sideLink = $("download-apk-link");
+    if (sideLink) sideLink.setAttribute("href", apkHref);
     try {
-      const r = await fetch("/api/v1/downloads/android/info");
+      const r = await fetch(apiUrl("/api/v1/downloads/android/info"));
       if (!r.ok) return;
       const info = await r.json();
       const pill = $("apk-size-pill");
       const heroBtn = $("la-download-apk-btn");
-      const sideLink = $("download-apk-link");
       if (info.available && info.size_mb > 0) {
         if (pill) pill.textContent = `${info.size_mb} MB`;
         if (heroBtn) heroBtn.title = `Download LiteAgent Android APK (${info.size_mb} MB, ${info.arch})`;
