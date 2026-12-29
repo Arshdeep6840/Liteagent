@@ -80,3 +80,26 @@ async def delete_rag_doc(doc_id: str, request: Request) -> dict[str, Any]:
 async def search_rag(body: RAGSearchRequest, request: Request) -> list[dict[str, Any]]:
     """Run hybrid sqlite-vec cosine + FTS5 BM25 search with RRF (k=60)."""
     return await request.app.state.rag_store.search(query=body.query, top_k=body.top_k)
+
+
+@router.get("/rag/contract")
+async def rag_contract(request: Request) -> dict[str, Any]:
+    """Advertise the shared embedding model/dimension/version contract.
+
+    Devices must only share raw vectors when their contract matches; otherwise they
+    sync document chunk text/metadata and regenerate local embeddings.
+    """
+    settings = request.app.state.settings
+    stored = await request.app.state.db.get_embedding_contract()
+    return {
+        "model": settings.embedding_model,
+        "dim": settings.embedding_dim,
+        "version": settings.embedding_version,
+        "stored": stored,
+        "shared_vectors_allowed": stored is None
+        or (
+            stored["model"] == settings.embedding_model
+            and int(stored["dim"]) == settings.embedding_dim
+            and stored["version"] == settings.embedding_version
+        ),
+    }

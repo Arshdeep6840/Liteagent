@@ -70,6 +70,9 @@ class RAGStore:
             existing
             and existing["content_hash"] == job.content_hash
             and existing["status"] == "ready"
+            and str(existing.get("embedding_model") or "") == self.settings.embedding_model
+            and int(existing.get("embedding_dim") or 0) == self.settings.embedding_dim
+            and str(existing.get("embedding_version") or "") == self.settings.embedding_version
         ):
             return {**existing, "skipped": True}
 
@@ -89,6 +92,8 @@ class RAGStore:
             content_hash=job.content_hash,
             chunks=chunks,
             embeddings=embeddings,
+            embedding_model=self.settings.embedding_model,
+            embedding_version=self.settings.embedding_version,
         )
 
     async def ingest_bytes(
@@ -106,6 +111,9 @@ class RAGStore:
             existing
             and existing["content_hash"] == content_hash
             and existing["status"] == "ready"
+            and str(existing.get("embedding_model") or "") == self.settings.embedding_model
+            and int(existing.get("embedding_dim") or 0) == self.settings.embedding_dim
+            and str(existing.get("embedding_version") or "") == self.settings.embedding_version
         ):
             return {**existing, "skipped": True}
 
@@ -147,8 +155,7 @@ class RAGStore:
 
         collected = await asyncio.to_thread(_collect)
         return [
-            await self.ingest_bytes(name, data, background=background)
-            for name, data in collected
+            await self.ingest_bytes(name, data, background=background) for name, data in collected
         ]
 
     async def search(self, query: str, top_k: int | None = None) -> list[dict[str, Any]]:

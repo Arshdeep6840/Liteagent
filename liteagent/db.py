@@ -222,8 +222,7 @@ async def _migrate_v1_baseline(conn: aiosqlite.Connection) -> None:
     for stmt in SCHEMA_STATEMENTS:
         await conn.execute(stmt)
     cols = {
-        r[1]
-        for r in await (await conn.execute("PRAGMA table_info(user_memories);")).fetchall()
+        r[1] for r in await (await conn.execute("PRAGMA table_info(user_memories);")).fetchall()
     }
     if "pinned" not in cols:
         await conn.execute(
@@ -232,8 +231,7 @@ async def _migrate_v1_baseline(conn: aiosqlite.Connection) -> None:
     if "last_used_at" not in cols:
         await conn.execute("ALTER TABLE user_memories ADD COLUMN last_used_at TEXT;")
     job_cols = {
-        r[1]
-        for r in await (await conn.execute("PRAGMA table_info(scheduled_jobs);")).fetchall()
+        r[1] for r in await (await conn.execute("PRAGMA table_info(scheduled_jobs);")).fetchall()
     }
     if "last_status" not in job_cols:
         await conn.execute("ALTER TABLE scheduled_jobs ADD COLUMN last_status TEXT;")
@@ -381,10 +379,7 @@ async def _migrate_v4_user_tokens(conn: aiosqlite.Connection) -> None:
         );
         """
     )
-    cols = {
-        r[1]
-        for r in await (await conn.execute("PRAGMA table_info(sessions);")).fetchall()
-    }
+    cols = {r[1] for r in await (await conn.execute("PRAGMA table_info(sessions);")).fetchall()}
     if "owner_id" not in cols:
         await conn.execute(
             "ALTER TABLE sessions ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local-owner';"
@@ -397,6 +392,7 @@ async def _migrate_v4_user_tokens(conn: aiosqlite.Connection) -> None:
     )
 
 
+<<<<<<< HEAD
 async def _migrate_v5_permissions(conn: aiosqlite.Connection) -> None:
     """Add per-user tool permissions, category defaults, master disable, and audit log."""
     await conn.execute(
@@ -407,11 +403,101 @@ async def _migrate_v5_permissions(conn: aiosqlite.Connection) -> None:
             mode TEXT NOT NULL CHECK (mode IN ('always_allow', 'ask_me', 'always_reject')),
             updated_at TEXT NOT NULL,
             PRIMARY KEY (owner_id, tool_name)
+=======
+async def _add_column_if_missing(
+    conn: aiosqlite.Connection,
+    table: str,
+    column: str,
+    ddl: str,
+) -> None:
+    """Add a column to an existing SQLite table when it is not already present."""
+    cols = {r[1] for r in await (await conn.execute(f"PRAGMA table_info({table});")).fetchall()}
+    if column not in cols:
+        await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl};")
+
+
+async def _migrate_v5_unified_sync_and_ai(conn: aiosqlite.Connection) -> None:
+    """Add cross-device sync metadata, tasks/reminders/preferences, tool registry, RAG contract."""
+    # --- Conversation/message sync metadata ---------------------------------
+    await _add_column_if_missing(conn, "sessions", "version", "INTEGER NOT NULL DEFAULT 1")
+    await _add_column_if_missing(conn, "sessions", "device_id", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(conn, "sessions", "deleted", "INTEGER NOT NULL DEFAULT 0")
+
+    await _add_column_if_missing(conn, "messages", "client_id", "TEXT")
+    await _add_column_if_missing(conn, "messages", "device_id", "TEXT NOT NULL DEFAULT 'server'")
+    await _add_column_if_missing(conn, "messages", "version", "INTEGER NOT NULL DEFAULT 1")
+    await _add_column_if_missing(conn, "messages", "updated_at", "TEXT")
+    await _add_column_if_missing(conn, "messages", "deleted", "INTEGER NOT NULL DEFAULT 0")
+    await conn.execute("UPDATE messages SET client_id = 'msg-' || id WHERE client_id IS NULL;")
+    await conn.execute("UPDATE messages SET updated_at = created_at WHERE updated_at IS NULL;")
+    await conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id ON messages(client_id);"
+    )
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_messages_session_updated "
+        "ON messages(session_id, updated_at);"
+    )
+
+    # --- Memories sync metadata ---------------------------------------------
+    await _add_column_if_missing(conn, "user_memories", "sync_id", "TEXT")
+    await _add_column_if_missing(
+        conn, "user_memories", "owner_id", "TEXT NOT NULL DEFAULT 'local-owner'"
+    )
+    await _add_column_if_missing(
+        conn, "user_memories", "device_id", "TEXT NOT NULL DEFAULT 'server'"
+    )
+    await _add_column_if_missing(conn, "user_memories", "version", "INTEGER NOT NULL DEFAULT 1")
+    await _add_column_if_missing(conn, "user_memories", "deleted", "INTEGER NOT NULL DEFAULT 0")
+    await conn.execute("UPDATE user_memories SET sync_id = 'memory-' || id WHERE sync_id IS NULL;")
+    await conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_sync_id ON user_memories(sync_id);"
+    )
+
+    # --- RAG document embedding contract + sync metadata -------------------
+    await _add_column_if_missing(
+        conn, "documents", "owner_id", "TEXT NOT NULL DEFAULT 'local-owner'"
+    )
+    await _add_column_if_missing(conn, "documents", "version", "INTEGER NOT NULL DEFAULT 1")
+    await _add_column_if_missing(conn, "documents", "device_id", "TEXT NOT NULL DEFAULT 'server'")
+    await _add_column_if_missing(conn, "documents", "updated_at", "TEXT")
+    await _add_column_if_missing(conn, "documents", "deleted", "INTEGER NOT NULL DEFAULT 0")
+    await _add_column_if_missing(conn, "documents", "embedding_model", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(conn, "documents", "embedding_dim", "INTEGER NOT NULL DEFAULT 0")
+    await _add_column_if_missing(conn, "documents", "embedding_version", "TEXT NOT NULL DEFAULT ''")
+    await conn.execute("UPDATE documents SET updated_at = indexed_at WHERE updated_at IS NULL;")
+
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS embedding_contract (
+            id INTEGER PRIMARY KEY CHECK(id = 1),
+            model TEXT NOT NULL,
+            dim INTEGER NOT NULL CHECK(dim >= 1 AND dim <= 8192),
+            version TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+
+    # --- User preferences, tasks, reminders --------------------------------
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            owner_id TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value_json TEXT NOT NULL,
+            device_id TEXT NOT NULL DEFAULT '',
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (owner_id, key)
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         );
         """
     )
     await conn.execute(
         """
+<<<<<<< HEAD
         CREATE TABLE IF NOT EXISTS category_permissions (
             owner_id TEXT NOT NULL,
             category TEXT NOT NULL,
@@ -624,12 +710,77 @@ async def _migrate_v8_notifications(conn: aiosqlite.Connection) -> None:
             last_error TEXT,
             next_retry_at TEXT,
             created_at TEXT NOT NULL,
+=======
+        CREATE TABLE IF NOT EXISTS tasks (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL DEFAULT 'local-owner',
+            session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+            title TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(
+                status IN ('pending', 'in_progress', 'completed', 'cancelled')
+            ),
+            priority INTEGER NOT NULL DEFAULT 2 CHECK(priority BETWEEN 1 AND 3),
+            due_at TEXT,
+            device_id TEXT NOT NULL DEFAULT '',
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted INTEGER NOT NULL DEFAULT 0
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_tasks_owner_updated
+        ON tasks(owner_id, updated_at DESC);
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS reminders (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL DEFAULT 'local-owner',
+            task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+            text TEXT NOT NULL,
+            remind_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled' CHECK(
+                status IN ('scheduled', 'fired', 'dismissed', 'cancelled')
+            ),
+            device_id TEXT NOT NULL DEFAULT '',
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted INTEGER NOT NULL DEFAULT 0
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_reminders_owner_updated
+        ON reminders(owner_id, updated_at DESC);
+        """
+    )
+
+    # --- Central model-independent tool registry & execution state ---------
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS tool_registry (
+            name TEXT PRIMARY KEY,
+            description TEXT NOT NULL,
+            input_schema_json TEXT NOT NULL,
+            risk_tier INTEGER NOT NULL CHECK(risk_tier IN (0, 1, 2)),
+            source TEXT NOT NULL DEFAULT 'builtin',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            version INTEGER NOT NULL DEFAULT 1,
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
             updated_at TEXT NOT NULL
         );
         """
     )
     await conn.execute(
         """
+<<<<<<< HEAD
         CREATE INDEX IF NOT EXISTS idx_notification_deliveries_retry
         ON notification_deliveries(status, next_retry_at);
         """
@@ -648,14 +799,87 @@ async def _migrate_v8_notifications(conn: aiosqlite.Connection) -> None:
             decision TEXT NOT NULL,
             nonce TEXT,
             decided_at TEXT NOT NULL
+=======
+        CREATE TABLE IF NOT EXISTS tool_executions (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL DEFAULT 'local-owner',
+            session_id TEXT,
+            task_run_id TEXT,
+            tool_name TEXT NOT NULL,
+            risk_tier INTEGER NOT NULL CHECK(risk_tier IN (0, 1, 2)),
+            args_json TEXT NOT NULL,
+            result_json TEXT,
+            status TEXT NOT NULL CHECK(
+                status IN (
+                    'requested', 'pending_approval', 'denied',
+                    'running', 'completed', 'failed'
+                )
+            ),
+            error TEXT,
+            idempotency_key TEXT,
+            device_id TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         );
         """
     )
     await conn.execute(
         """
+<<<<<<< HEAD
         CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_decisions_nonce
         ON approval_decisions(nonce)
         WHERE nonce IS NOT NULL AND nonce != '';
+=======
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_tool_exec_idempotency
+        ON tool_executions(owner_id, tool_name, idempotency_key)
+        WHERE idempotency_key IS NOT NULL;
+        """
+    )
+
+    # --- Sync tombstones, cursors, and idempotency -------------------------
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sync_tombstones (
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            owner_id TEXT NOT NULL DEFAULT 'local-owner',
+            version INTEGER NOT NULL DEFAULT 1,
+            device_id TEXT NOT NULL DEFAULT '',
+            deleted_at TEXT NOT NULL,
+            PRIMARY KEY (entity_type, entity_id)
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_sync_tombstones_owner_time
+        ON sync_tombstones(owner_id, deleted_at);
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sync_cursors (
+            owner_id TEXT NOT NULL,
+            device_id TEXT NOT NULL,
+            last_sync_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (owner_id, device_id)
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sync_idempotency (
+            owner_id TEXT NOT NULL,
+            device_id TEXT NOT NULL,
+            request_key TEXT NOT NULL,
+            response_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (owner_id, device_id, request_key)
+        );
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         """
     )
 
@@ -666,10 +890,14 @@ MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (2, _migrate_v2_device_control),
     (3, _migrate_v3_admin),
     (4, _migrate_v4_user_tokens),
+<<<<<<< HEAD
     (5, _migrate_v5_permissions),
     (6, _migrate_v6_developer_profile),
     (7, _migrate_v7_voice_settings),
     (8, _migrate_v8_notifications),
+=======
+    (5, _migrate_v5_unified_sync_and_ai),
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 ]
 
 
@@ -759,24 +987,32 @@ class Database:
         title: str,
         active_model: str,
         owner_id: str = "local-owner",
+        device_id: str = "server",
+        session_id: str | None = None,
     ) -> dict[str, Any]:
         """Create and return a new session row scoped to owner_id."""
-        session_id = str(uuid4())
+        sid = session_id or str(uuid4())
         now = utc_now_iso()
         async with self.connect() as conn:
             await conn.execute(
                 """
-                INSERT INTO sessions (id, title, active_model, owner_id, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?);
+                INSERT INTO sessions (
+                    id, title, active_model, owner_id, device_id, version,
+                    deleted, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?);
                 """,
-                (session_id, title, active_model, owner_id, now, now),
+                (sid, title, active_model, owner_id, device_id, now, now),
             )
             await conn.commit()
         return {
-            "id": session_id,
+            "id": sid,
             "title": title,
             "active_model": active_model,
             "owner_id": owner_id,
+            "device_id": device_id,
+            "version": 1,
+            "deleted": 0,
             "created_at": now,
             "updated_at": now,
         }
@@ -791,13 +1027,14 @@ class Database:
         async with self.connect() as conn:
             if owner_id is not None:
                 cursor = await conn.execute(
-                    "SELECT * FROM sessions WHERE owner_id = ? "
+                    "SELECT * FROM sessions WHERE owner_id = ? AND deleted = 0 "
                     "ORDER BY updated_at DESC LIMIT ? OFFSET ?;",
                     (owner_id, limit, offset),
                 )
             else:
                 cursor = await conn.execute(
-                    "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ? OFFSET ?;",
+                    "SELECT * FROM sessions WHERE deleted = 0 "
+                    "ORDER BY updated_at DESC LIMIT ? OFFSET ?;",
                     (limit, offset),
                 )
             return [dict(r) for r in await cursor.fetchall()]
@@ -812,13 +1049,16 @@ class Database:
             if owner_id is not None:
                 row = await (
                     await conn.execute(
-                        "SELECT * FROM sessions WHERE id = ? AND owner_id = ?;",
+                        "SELECT * FROM sessions WHERE id = ? AND owner_id = ? AND deleted = 0;",
                         (session_id, owner_id),
                     )
                 ).fetchone()
             else:
                 row = await (
-                    await conn.execute("SELECT * FROM sessions WHERE id = ?;", (session_id,))
+                    await conn.execute(
+                        "SELECT * FROM sessions WHERE id = ? AND deleted = 0;",
+                        (session_id,),
+                    )
                 ).fetchone()
             return dict(row) if row else None
 
@@ -830,14 +1070,35 @@ class Database:
         """Delete a session and cascade to messages, task_runs, and tool_audit_log."""
         async with self.connect() as conn:
             if owner_id is not None:
-                cursor = await conn.execute(
-                    "DELETE FROM sessions WHERE id = ? AND owner_id = ?;",
-                    (session_id, owner_id),
-                )
+                row = await (
+                    await conn.execute(
+                        "SELECT id, owner_id FROM sessions WHERE id = ? AND owner_id = ?;",
+                        (session_id, owner_id),
+                    )
+                ).fetchone()
             else:
-                cursor = await conn.execute(
-                    "DELETE FROM sessions WHERE id = ?;",
-                    (session_id,),
+                row = await (
+                    await conn.execute(
+                        "SELECT id, owner_id FROM sessions WHERE id = ?;",
+                        (session_id,),
+                    )
+                ).fetchone()
+            if row is None:
+                return False
+            cursor = await conn.execute("DELETE FROM sessions WHERE id = ?;", (session_id,))
+            if cursor.rowcount > 0:
+                now = utc_now_iso()
+                await conn.execute(
+                    """
+                    INSERT INTO sync_tombstones (
+                        entity_type, entity_id, owner_id, version, device_id, deleted_at
+                    )
+                    VALUES ('conversation', ?, ?, 1, 'server', ?)
+                    ON CONFLICT(entity_type, entity_id) DO UPDATE SET
+                        version = sync_tombstones.version + 1,
+                        deleted_at = excluded.deleted_at;
+                    """,
+                    (session_id, str(row["owner_id"]), now),
                 )
             await conn.commit()
             return cursor.rowcount > 0
@@ -864,6 +1125,7 @@ class Database:
         now = utc_now_iso()
         updates.append("updated_at = ?")
         params.append(now)
+        updates.append("version = version + 1")
         where = "id = ?"
         params.append(session_id)
         if owner_id is not None:
@@ -885,19 +1147,26 @@ class Database:
         role: str,
         content: str,
         token_count: int = 0,
+        *,
+        client_id: str | None = None,
+        device_id: str = "server",
     ) -> int:
         """Insert a message for a session and return its integer ID."""
         now = utc_now_iso()
+        cid = client_id or str(uuid4())
         async with self.connect() as conn:
             cursor = await conn.execute(
                 """
-                INSERT INTO messages (session_id, role, content, token_count, created_at)
-                VALUES (?, ?, ?, ?, ?);
+                INSERT INTO messages (
+                    session_id, role, content, token_count, created_at,
+                    client_id, device_id, version, updated_at, deleted
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 0);
                 """,
-                (session_id, role, content, token_count, now),
+                (session_id, role, content, token_count, now, cid, device_id, now),
             )
             await conn.execute(
-                "UPDATE sessions SET updated_at = ? WHERE id = ?;",
+                "UPDATE sessions SET updated_at = ?, version = version + 1 WHERE id = ?;",
                 (now, session_id),
             )
             await conn.commit()
@@ -912,7 +1181,8 @@ class Database:
         """List paginated messages for a session ordered by insertion ID."""
         async with self.connect() as conn:
             cursor = await conn.execute(
-                "SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC LIMIT ? OFFSET ?;",
+                "SELECT * FROM messages WHERE session_id = ? AND deleted = 0 "
+                "ORDER BY id ASC LIMIT ? OFFSET ?;",
                 (session_id, limit, offset),
             )
             return [dict(r) for r in await cursor.fetchall()]
@@ -1326,9 +1596,12 @@ class Database:
 
     async def delete_document(self, doc_id: str) -> bool:
         """Delete a document and cascade chunks, FTS5 rows, and vec0 embeddings."""
+        now = utc_now_iso()
         async with self.connect() as conn:
             row = await (
-                await conn.execute("SELECT id FROM documents WHERE id = ?;", (doc_id,))
+                await conn.execute(
+                    "SELECT id, owner_id, version FROM documents WHERE id = ?;", (doc_id,)
+                )
             ).fetchone()
             if row is None:
                 return False
@@ -1344,6 +1617,23 @@ class Database:
                     (int(r["id"]),),
                 )
             await conn.execute("DELETE FROM documents WHERE id = ?;", (doc_id,))
+            await conn.execute(
+                """
+                INSERT INTO sync_tombstones (
+                    entity_type, entity_id, owner_id, version, device_id, deleted_at
+                )
+                VALUES ('document', ?, ?, ?, 'server', ?)
+                ON CONFLICT(entity_type, entity_id) DO UPDATE SET
+                    version = sync_tombstones.version + 1,
+                    deleted_at = excluded.deleted_at;
+                """,
+                (
+                    doc_id,
+                    str(row["owner_id"] or "local-owner"),
+                    int(row["version"] or 1) + 1,
+                    now,
+                ),
+            )
             await conn.commit()
         return True
 
@@ -1354,6 +1644,8 @@ class Database:
         content_hash: str,
         chunks: Sequence[dict[str, Any]],
         embeddings: Sequence[Sequence[float]],
+        embedding_model: str = "",
+        embedding_version: str = "",
     ) -> dict[str, Any]:
         """Atomically replace/insert document, chunks, FTS5 index, and sqlite-vec vectors."""
         if len(chunks) != len(embeddings):
@@ -1362,7 +1654,8 @@ class Database:
         async with self.connect() as conn:
             existing = await (
                 await conn.execute(
-                    "SELECT id, content_hash, status FROM documents WHERE source_path = ?;",
+                    "SELECT id, content_hash, status, embedding_model, embedding_dim, "
+                    "embedding_version, version FROM documents WHERE source_path = ?;",
                     (source_path,),
                 )
             ).fetchone()
@@ -1370,6 +1663,9 @@ class Database:
                 existing
                 and existing["content_hash"] == content_hash
                 and existing["status"] == "ready"
+                and str(existing["embedding_model"] or "") == embedding_model
+                and int(existing["embedding_dim"] or 0) == self.embedding_dim
+                and str(existing["embedding_version"] or "") == embedding_version
             ):
                 row = await (
                     await conn.execute("SELECT * FROM documents WHERE id = ?;", (existing["id"],))
@@ -1393,21 +1689,44 @@ class Database:
                 await conn.execute(
                     """
                     UPDATE documents
-                    SET content_hash = ?, chunk_count = ?, status = 'ready', indexed_at = ?
+                    SET content_hash = ?, chunk_count = ?, status = 'ready', indexed_at = ?,
+                        version = version + 1, updated_at = ?,
+                        embedding_model = ?, embedding_dim = ?, embedding_version = ?
                     WHERE id = ?;
                     """,
-                    (content_hash, len(chunks), now, doc_id),
+                    (
+                        content_hash,
+                        len(chunks),
+                        now,
+                        now,
+                        embedding_model,
+                        self.embedding_dim,
+                        embedding_version,
+                        doc_id,
+                    ),
                 )
             else:
                 doc_id = str(uuid4())
                 await conn.execute(
                     """
                     INSERT INTO documents (
-                        id, source_path, content_hash, chunk_count, status, indexed_at
+                        id, source_path, content_hash, chunk_count, status, indexed_at,
+                        version, device_id, updated_at, deleted,
+                        embedding_model, embedding_dim, embedding_version
                     )
-                    VALUES (?, ?, ?, ?, 'ready', ?);
+                    VALUES (?, ?, ?, ?, 'ready', ?, 1, 'server', ?, 0, ?, ?, ?);
                     """,
-                    (doc_id, source_path, content_hash, len(chunks), now),
+                    (
+                        doc_id,
+                        source_path,
+                        content_hash,
+                        len(chunks),
+                        now,
+                        now,
+                        embedding_model,
+                        self.embedding_dim,
+                        embedding_version,
+                    ),
                 )
 
             for idx, (chunk, emb) in enumerate(zip(chunks, embeddings, strict=True)):
@@ -1415,12 +1734,21 @@ class Database:
                     raise ValueError(
                         f"Embedding dim mismatch: expected {self.embedding_dim}, got {len(emb)}"
                     )
+                meta = dict(chunk.get("metadata", {}))
+                chunk_uid = hashlib.sha256(
+                    f"{doc_id}:{idx}:{content_hash}:{chunk['text']}".encode()
+                ).hexdigest()[:32]
+                meta.setdefault("chunk_uid", chunk_uid)
+                meta.setdefault("source_ref", source_path)
+                meta["embedding_model"] = embedding_model
+                meta["embedding_dim"] = self.embedding_dim
+                meta["embedding_version"] = embedding_version
                 ins = await conn.execute(
                     """
                     INSERT INTO document_chunks (document_id, chunk_index, text, metadata_json)
                     VALUES (?, ?, ?, ?);
                     """,
-                    (doc_id, idx, chunk["text"], json.dumps(chunk.get("metadata", {}))),
+                    (doc_id, idx, chunk["text"], json.dumps(meta)),
                 )
                 chunk_id = int(ins.lastrowid)
                 await conn.execute(
@@ -1436,6 +1764,10 @@ class Database:
             "chunk_count": len(chunks),
             "status": "ready",
             "indexed_at": now,
+            "version": 1 if not existing else int(existing["version"]) + 1,
+            "embedding_model": embedding_model,
+            "embedding_dim": self.embedding_dim,
+            "embedding_version": embedding_version,
             "skipped": False,
         }
 
@@ -1558,6 +1890,8 @@ class Database:
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(limit)
         async with self.connect() as conn:
+            clauses.append("deleted = 0")
+            where_sql = f"WHERE {' AND '.join(clauses)}"
             cursor = await conn.execute(
                 f"""
                 SELECT * FROM user_memories
@@ -1573,7 +1907,10 @@ class Database:
         """Fetch a single memory by ID."""
         async with self.connect() as conn:
             row = await (
-                await conn.execute("SELECT * FROM user_memories WHERE id = ?;", (memory_id,))
+                await conn.execute(
+                    "SELECT * FROM user_memories WHERE id = ? AND deleted = 0;",
+                    (memory_id,),
+                )
             ).fetchone()
             return dict(row) if row else None
 
@@ -1624,14 +1961,16 @@ class Database:
             )
         now = utc_now_iso()
         vec_blob = sqlite_vec.serialize_float32(list(embedding))
+        sync_id = str(uuid4())
         async with self.connect() as conn:
             cur = await conn.execute(
                 """
                 INSERT INTO user_memories (
                     category, content, pinned, source_session_id, confidence,
-                    is_active, created_at, updated_at, last_used_at
+                    is_active, created_at, updated_at, last_used_at,
+                    sync_id, owner_id, device_id, version, deleted
                 )
-                VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?);
+                VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 'local-owner', 'server', 1, 0);
                 """,
                 (
                     category,
@@ -1642,6 +1981,7 @@ class Database:
                     now,
                     now,
                     now,
+                    sync_id,
                 ),
             )
             memory_id = int(cur.lastrowid)
@@ -1652,6 +1992,7 @@ class Database:
             await conn.commit()
         return {
             "id": memory_id,
+            "sync_id": sync_id,
             "category": category,
             "content": content,
             "pinned": bool(pinned),
@@ -1681,9 +2022,7 @@ class Database:
         new_cat = category if category is not None else existing["category"]
         new_content = content if content is not None else existing["content"]
         new_conf = confidence if confidence is not None else float(existing["confidence"])
-        new_pinned = (
-            (1 if pinned else 0) if pinned is not None else int(existing.get("pinned", 0))
-        )
+        new_pinned = (1 if pinned else 0) if pinned is not None else int(existing.get("pinned", 0))
         new_active = (
             (1 if is_active else 0) if is_active is not None else int(existing["is_active"])
         )
@@ -1693,7 +2032,8 @@ class Database:
                 """
                 UPDATE user_memories
                 SET category = ?, content = ?, confidence = ?, pinned = ?,
-                    is_active = ?, updated_at = ?, last_used_at = ?
+                    is_active = ?, updated_at = ?, last_used_at = ?,
+                    version = version + 1
                 WHERE id = ?;
                 """,
                 (new_cat, new_content, new_conf, new_pinned, new_active, now, now, memory_id),
@@ -1717,14 +2057,31 @@ class Database:
 
     async def delete_memory(self, memory_id: int) -> bool:
         """Delete a memory and cascade-remove its sqlite-vec vector."""
+        now = utc_now_iso()
         async with self.connect() as conn:
             row = await (
-                await conn.execute("SELECT id FROM user_memories WHERE id = ?;", (memory_id,))
+                await conn.execute(
+                    "SELECT id, sync_id, owner_id FROM user_memories WHERE id = ?;",
+                    (memory_id,),
+                )
             ).fetchone()
             if row is None:
                 return False
             await conn.execute("DELETE FROM memory_embeddings WHERE memory_id = ?;", (memory_id,))
             await conn.execute("DELETE FROM user_memories WHERE id = ?;", (memory_id,))
+            if row["sync_id"]:
+                await conn.execute(
+                    """
+                    INSERT INTO sync_tombstones (
+                        entity_type, entity_id, owner_id, version, device_id, deleted_at
+                    )
+                    VALUES ('memory', ?, ?, 1, 'server', ?)
+                    ON CONFLICT(entity_type, entity_id) DO UPDATE SET
+                        version = sync_tombstones.version + 1,
+                        deleted_at = excluded.deleted_at;
+                    """,
+                    (str(row["sync_id"]), str(row["owner_id"] or "local-owner"), now),
+                )
             await conn.commit()
         return True
 
@@ -1752,9 +2109,7 @@ class Database:
             for row in await cursor.fetchall():
                 if not row["is_active"]:
                     continue
-                results.append(
-                    {**dict(row), "similarity": round(1.0 - float(row["distance"]), 6)}
-                )
+                results.append({**dict(row), "similarity": round(1.0 - float(row["distance"]), 6)})
                 if len(results) >= top_k:
                     break
             return results
@@ -1851,9 +2206,7 @@ class Database:
         new_name = name if name is not None else existing["name"]
         new_cron = cron_expr if cron_expr is not None else existing["cron_expr"]
         new_prompt = prompt if prompt is not None else existing["prompt"]
-        new_enabled = (
-            (1 if enabled else 0) if enabled is not None else int(existing["enabled"])
-        )
+        new_enabled = (1 if enabled else 0) if enabled is not None else int(existing["enabled"])
         async with self.connect() as conn:
             await conn.execute(
                 """
@@ -2948,9 +3301,7 @@ class Database:
             "avg_tool_ms": (
                 round(sum(tool_latencies) / len(tool_latencies), 2) if tool_latencies else 0.0
             ),
-            "daily_requests": [
-                {"date": k, "count": v} for k, v in sorted(daily_requests.items())
-            ],
+            "daily_requests": [{"date": k, "count": v} for k, v in sorted(daily_requests.items())],
             "model_distribution": model_dist,
             "top_tools": sorted(
                 [{"tool_name": k, "count": v} for k, v in tool_counts.items()],
@@ -3073,6 +3424,7 @@ class Database:
             ).fetchone()
             return int(row[0]) if row else 0
 
+<<<<<<< HEAD
     # --- Per-User Tool Permissions & Approval Audit (v5) ---
 
     async def get_tool_permissions(self, owner_id: str) -> dict[str, str]:
@@ -3247,10 +3599,35 @@ class Database:
                 await conn.execute(
                     "SELECT * FROM developer_profile WHERE id = ?;",
                     (profile_id,),
+=======
+    # ------------------------------------------------------------------
+    # Unified cross-device data layer: preferences, tasks, reminders
+    # ------------------------------------------------------------------
+
+    async def list_preferences(self, owner_id: str) -> list[dict[str, Any]]:
+        """List active key/value preferences for an owner."""
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                "SELECT * FROM user_preferences WHERE owner_id = ? AND deleted = 0 "
+                "ORDER BY key ASC;",
+                (owner_id,),
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def get_preference(self, owner_id: str, key: str) -> dict[str, Any] | None:
+        """Fetch one active preference by owner and key."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM user_preferences "
+                    "WHERE owner_id = ? AND key = ? AND deleted = 0;",
+                    (owner_id, key),
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
                 )
             ).fetchone()
             return dict(row) if row else None
 
+<<<<<<< HEAD
     async def upsert_developer_profile(
         self,
         data: dict[str, Any],
@@ -3849,10 +4226,79 @@ class Database:
     ) -> dict[str, Any]:
         """Insert a delivery attempt record for a notification channel/device."""
         delivery_id = str(uuid4())
+=======
+    async def set_preference(
+        self,
+        owner_id: str,
+        key: str,
+        value_json: str,
+        *,
+        device_id: str = "server",
+    ) -> dict[str, Any]:
+        """Create or update an owner preference with optimistic version bump."""
         now = utc_now_iso()
         async with self.connect() as conn:
             await conn.execute(
                 """
+                INSERT INTO user_preferences (
+                    owner_id, key, value_json, device_id, version,
+                    created_at, updated_at, deleted
+                )
+                VALUES (?, ?, ?, ?, 1, ?, ?, 0)
+                ON CONFLICT(owner_id, key) DO UPDATE SET
+                    value_json = excluded.value_json,
+                    device_id = excluded.device_id,
+                    version = user_preferences.version + 1,
+                    updated_at = excluded.updated_at,
+                    deleted = 0;
+                """,
+                (owner_id, key, value_json, device_id, now, now),
+            )
+            await conn.commit()
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM user_preferences WHERE owner_id = ? AND key = ?;",
+                    (owner_id, key),
+                )
+            ).fetchone()
+            return dict(row)  # type: ignore[arg-type]
+
+    async def delete_preference(self, owner_id: str, key: str) -> bool:
+        """Soft-delete an owner preference so deletion can sync across devices."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                UPDATE user_preferences
+                SET deleted = 1, version = version + 1, updated_at = ?
+                WHERE owner_id = ? AND key = ? AND deleted = 0;
+                """,
+                (now, owner_id, key),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def create_task(
+        self,
+        *,
+        title: str,
+        details: str = "",
+        status: str = "pending",
+        priority: int = 2,
+        due_at: str | None = None,
+        session_id: str | None = None,
+        owner_id: str = "local-owner",
+        device_id: str = "server",
+        task_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist a user task with stable UUID and sync metadata."""
+        tid = task_id or str(uuid4())
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+<<<<<<< HEAD
                 INSERT INTO notification_deliveries (
                     id, notification_id, user_id, device_id, channel, status,
                     attempts, last_error, next_retry_at, created_at, updated_at
@@ -3869,11 +4315,30 @@ class Database:
                     attempts,
                     last_error[:500] if last_error else None,
                     next_retry_at,
+=======
+                INSERT INTO tasks (
+                    id, owner_id, session_id, title, details, status, priority,
+                    due_at, device_id, version, created_at, updated_at, deleted
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0);
+                """,
+                (
+                    tid,
+                    owner_id,
+                    session_id,
+                    title,
+                    details,
+                    status,
+                    priority,
+                    due_at,
+                    device_id,
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
                     now,
                     now,
                 ),
             )
             await conn.commit()
+<<<<<<< HEAD
         return {
             "id": delivery_id,
             "notification_id": notification_id,
@@ -3984,3 +4449,447 @@ class Database:
                 (utc_now_iso(), device_id, user_id),
             )
             await conn.commit()
+=======
+        return await self.get_task(tid)  # type: ignore[return-value]
+
+    async def get_task(self, task_id: str) -> dict[str, Any] | None:
+        """Fetch a task by stable ID."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM tasks WHERE id = ? AND deleted = 0;", (task_id,))
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def list_tasks(
+        self,
+        owner_id: str,
+        *,
+        status: str | None = None,
+        include_completed: bool = True,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        """List active tasks for an owner."""
+        clauses = ["owner_id = ?", "deleted = 0"]
+        params: list[Any] = [owner_id]
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if not include_completed:
+            clauses.append("status IN ('pending', 'in_progress')")
+        params.append(max(1, min(limit, 500)))
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                f"SELECT * FROM tasks WHERE {' AND '.join(clauses)} "
+                "ORDER BY CASE priority WHEN 1 THEN 0 ELSE 1 END, "
+                "COALESCE(due_at, '9999') ASC, updated_at DESC LIMIT ?;",
+                params,
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def update_task(
+        self,
+        task_id: str,
+        *,
+        owner_id: str | None = None,
+        title: str | None = None,
+        details: str | None = None,
+        status: str | None = None,
+        priority: int | None = None,
+        due_at: str | None = None,
+        device_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Update task fields with optimistic version increment."""
+        existing = await self.get_task(task_id)
+        if existing is None:
+            return None
+        if owner_id is not None and existing["owner_id"] != owner_id:
+            return None
+        updates = ["version = version + 1", "updated_at = ?"]
+        params: list[Any] = [utc_now_iso()]
+        for field, value in (
+            ("title", title),
+            ("details", details),
+            ("status", status),
+            ("priority", priority),
+            ("due_at", due_at),
+            ("device_id", device_id),
+        ):
+            if value is not None:
+                updates.append(f"{field} = ?")
+                params.append(value)
+        params.append(task_id)
+        async with self.connect() as conn:
+            await conn.execute(
+                f"UPDATE tasks SET {', '.join(updates)} WHERE id = ?;",
+                params,
+            )
+            await conn.commit()
+        return await self.get_task(task_id)
+
+    async def delete_task(self, task_id: str, owner_id: str | None = None) -> bool:
+        """Soft-delete a task (tombstone syncs to other devices)."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            sql = (
+                "UPDATE tasks SET deleted = 1, version = version + 1, updated_at = ? "
+                "WHERE id = ? AND deleted = 0"
+            )
+            params: list[Any] = [now, task_id]
+            if owner_id is not None:
+                sql += " AND owner_id = ?"
+                params.append(owner_id)
+            cur = await conn.execute(sql + ";", params)
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def create_reminder(
+        self,
+        *,
+        text: str,
+        remind_at: str,
+        task_id: str | None = None,
+        owner_id: str = "local-owner",
+        device_id: str = "server",
+        reminder_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a reminder linked to an optional task."""
+        rid = reminder_id or str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO reminders (
+                    id, owner_id, task_id, text, remind_at, status,
+                    device_id, version, created_at, updated_at, deleted
+                )
+                VALUES (?, ?, ?, ?, ?, 'scheduled', ?, 1, ?, ?, 0);
+                """,
+                (rid, owner_id, task_id, text, remind_at, device_id, now, now),
+            )
+            await conn.commit()
+        return await self.get_reminder(rid)  # type: ignore[return-value]
+
+    async def get_reminder(self, reminder_id: str) -> dict[str, Any] | None:
+        """Fetch a reminder by stable ID."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM reminders WHERE id = ? AND deleted = 0;",
+                    (reminder_id,),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def list_reminders(
+        self,
+        owner_id: str,
+        *,
+        status: str | None = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        """List active reminders ordered by due time."""
+        clauses = ["owner_id = ?", "deleted = 0"]
+        params: list[Any] = [owner_id]
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        params.append(max(1, min(limit, 500)))
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                f"SELECT * FROM reminders WHERE {' AND '.join(clauses)} "
+                "ORDER BY remind_at ASC, updated_at DESC LIMIT ?;",
+                params,
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def update_reminder(
+        self,
+        reminder_id: str,
+        *,
+        owner_id: str | None = None,
+        text: str | None = None,
+        remind_at: str | None = None,
+        status: str | None = None,
+        device_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Update reminder fields with version increment."""
+        existing = await self.get_reminder(reminder_id)
+        if existing is None:
+            return None
+        if owner_id is not None and existing["owner_id"] != owner_id:
+            return None
+        updates = ["version = version + 1", "updated_at = ?"]
+        params: list[Any] = [utc_now_iso()]
+        for field, value in (
+            ("text", text),
+            ("remind_at", remind_at),
+            ("status", status),
+            ("device_id", device_id),
+        ):
+            if value is not None:
+                updates.append(f"{field} = ?")
+                params.append(value)
+        params.append(reminder_id)
+        async with self.connect() as conn:
+            await conn.execute(
+                f"UPDATE reminders SET {', '.join(updates)} WHERE id = ?;",
+                params,
+            )
+            await conn.commit()
+        return await self.get_reminder(reminder_id)
+
+    async def delete_reminder(self, reminder_id: str, owner_id: str | None = None) -> bool:
+        """Soft-delete a reminder."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            sql = (
+                "UPDATE reminders SET deleted = 1, version = version + 1, updated_at = ? "
+                "WHERE id = ? AND deleted = 0"
+            )
+            params: list[Any] = [now, reminder_id]
+            if owner_id is not None:
+                sql += " AND owner_id = ?"
+                params.append(owner_id)
+            cur = await conn.execute(sql + ";", params)
+            await conn.commit()
+            return cur.rowcount > 0
+
+    # ------------------------------------------------------------------
+    # Model-independent central tool registry & execution persistence
+    # ------------------------------------------------------------------
+
+    async def upsert_tool_definition(
+        self,
+        *,
+        name: str,
+        description: str,
+        input_schema: dict[str, Any],
+        risk_tier: int,
+        source: str = "builtin",
+        enabled: bool | None = None,
+    ) -> dict[str, Any]:
+        """Register or refresh a tool definition in the central registry."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            existing = await (
+                await conn.execute(
+                    "SELECT enabled, version FROM tool_registry WHERE name = ?;",
+                    (name,),
+                )
+            ).fetchone()
+            if existing is None:
+                await conn.execute(
+                    """
+                    INSERT INTO tool_registry (
+                        name, description, input_schema_json, risk_tier,
+                        source, enabled, version, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, 1, ?);
+                    """,
+                    (
+                        name,
+                        description,
+                        json.dumps(input_schema),
+                        risk_tier,
+                        source,
+                        1 if enabled is None else int(enabled),
+                        now,
+                    ),
+                )
+            else:
+                new_enabled = int(existing["enabled"]) if enabled is None else int(enabled)
+                await conn.execute(
+                    """
+                    UPDATE tool_registry
+                    SET description = ?, input_schema_json = ?, risk_tier = ?,
+                        source = ?, enabled = ?, version = version + 1, updated_at = ?
+                    WHERE name = ?;
+                    """,
+                    (
+                        description,
+                        json.dumps(input_schema),
+                        risk_tier,
+                        source,
+                        new_enabled,
+                        now,
+                        name,
+                    ),
+                )
+            await conn.commit()
+            row = await (
+                await conn.execute("SELECT * FROM tool_registry WHERE name = ?;", (name,))
+            ).fetchone()
+            return dict(row)  # type: ignore[arg-type]
+
+    async def list_tool_definitions(self) -> list[dict[str, Any]]:
+        """List all registered tool definitions."""
+        async with self.connect() as conn:
+            cursor = await conn.execute("SELECT * FROM tool_registry ORDER BY name ASC;")
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def set_registered_tool_enabled(self, name: str, enabled: bool) -> bool:
+        """Enable/disable a registered tool persistently."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                UPDATE tool_registry
+                SET enabled = ?, version = version + 1, updated_at = ?
+                WHERE name = ?;
+                """,
+                (1 if enabled else 0, now, name),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def create_tool_execution(
+        self,
+        *,
+        owner_id: str,
+        tool_name: str,
+        risk_tier: int,
+        args_json: str,
+        status: str = "requested",
+        session_id: str | None = None,
+        task_run_id: str | None = None,
+        idempotency_key: str | None = None,
+        device_id: str = "server",
+        execution_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist a tool execution record (app-controlled execution state)."""
+        eid = execution_id or str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO tool_executions (
+                    id, owner_id, session_id, task_run_id, tool_name, risk_tier,
+                    args_json, status, idempotency_key, device_id,
+                    created_at, updated_at, version
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1);
+                """,
+                (
+                    eid,
+                    owner_id,
+                    session_id,
+                    task_run_id,
+                    tool_name,
+                    risk_tier,
+                    args_json,
+                    status,
+                    idempotency_key,
+                    device_id,
+                    now,
+                    now,
+                ),
+            )
+            await conn.commit()
+        return await self.get_tool_execution(eid)  # type: ignore[return-value]
+
+    async def get_tool_execution(self, execution_id: str) -> dict[str, Any] | None:
+        """Fetch a persisted tool execution by ID."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM tool_executions WHERE id = ?;", (execution_id,))
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def get_tool_execution_by_idempotency(
+        self,
+        owner_id: str,
+        tool_name: str,
+        idempotency_key: str,
+    ) -> dict[str, Any] | None:
+        """Lookup a prior execution for idempotency/deduplication."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT * FROM tool_executions
+                    WHERE owner_id = ? AND tool_name = ? AND idempotency_key = ?;
+                    """,
+                    (owner_id, tool_name, idempotency_key),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def list_tool_executions(
+        self,
+        owner_id: str | None = None,
+        *,
+        session_id: str | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """List persisted tool executions newest first."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if owner_id is not None:
+            clauses.append("owner_id = ?")
+            params.append(owner_id)
+        if session_id is not None:
+            clauses.append("session_id = ?")
+            params.append(session_id)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, min(limit, 500)))
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                f"SELECT * FROM tool_executions {where} ORDER BY created_at DESC LIMIT ?;",
+                params,
+            )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def update_tool_execution(
+        self,
+        execution_id: str,
+        *,
+        status: str,
+        result_json: str | None = None,
+        error: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Update execution status/result and increment version."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                UPDATE tool_executions
+                SET status = ?, result_json = COALESCE(?, result_json),
+                    error = ?, version = version + 1, updated_at = ?
+                WHERE id = ?;
+                """,
+                (status, result_json, error, now, execution_id),
+            )
+            await conn.commit()
+        return await self.get_tool_execution(execution_id)
+
+    # ------------------------------------------------------------------
+    # Embedding contract (model / dim / version) shared across devices
+    # ------------------------------------------------------------------
+
+    async def get_embedding_contract(self) -> dict[str, Any] | None:
+        """Return the persisted embedding contract, if any."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM embedding_contract WHERE id = 1;")
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def set_embedding_contract(self, model: str, dim: int, version: str) -> dict[str, Any]:
+        """Persist (or refresh) the shared embedding contract."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO embedding_contract (id, model, dim, version, updated_at)
+                VALUES (1, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    model = excluded.model,
+                    dim = excluded.dim,
+                    version = excluded.version,
+                    updated_at = excluded.updated_at;
+                """,
+                (model, dim, version, now),
+            )
+            await conn.commit()
+        return await self.get_embedding_contract()  # type: ignore[return-value]
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0

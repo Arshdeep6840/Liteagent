@@ -43,7 +43,10 @@ class ShareIntentSheet extends StatelessWidget {
   Future<void> _sendToChat(BuildContext context) async {
     if (!isOnline && taskQueue != null) {
       await taskQueue!.enqueue(prompt: payload.text ?? 'Shared ${payload.label}');
-      if (context.mounted) Navigator.of(context).pop('queued');
+      if (context.mounted) {
+        final nav = Navigator.of(context);
+        if (nav.canPop()) nav.pop('queued');
+      }
       return;
     }
     final imgs = <String>[];
@@ -51,13 +54,19 @@ class ShareIntentSheet extends StatelessWidget {
       imgs.add(base64Encode(payload.bytes!));
     }
     onSendToChat(payload.text ?? 'Analyze ${payload.label}', imgs);
-    if (context.mounted) Navigator.of(context).pop('chat');
+    if (context.mounted) {
+      final nav = Navigator.of(context);
+      if (nav.canPop()) nav.pop('chat');
+    }
   }
 
   Future<void> _indexToKnowledge(BuildContext context) async {
     final bytes = payload.bytes ?? Uint8List.fromList(utf8.encode(payload.text ?? payload.label));
     await apiClient.ingestFileBytes(filename: payload.label, bytes: bytes);
-    if (context.mounted) Navigator.of(context).pop('rag');
+    if (context.mounted) {
+      final nav = Navigator.of(context);
+      if (nav.canPop()) nav.pop('rag');
+    }
   }
 
   @override

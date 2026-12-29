@@ -10,8 +10,12 @@ import '../../core/theme.dart';
 import '../automation/jobs_screen.dart';
 import '../device_control/device_control_screen.dart';
 import '../memory/memory_screen.dart';
+<<<<<<< HEAD
 import '../notifications/notification_controller.dart';
 import '../notifications/notification_panel.dart';
+=======
+import '../offline/local_llm.dart';
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 import '../offline/model_manager.dart';
 import '../permissions/permissions_screen.dart';
 import '../profile/developer_profile.dart';
@@ -23,8 +27,13 @@ class SettingsSheet extends StatefulWidget {
   final String routePreference;
   final ValueChanged<String>? onRouteChanged;
   final ThemeController? themeController;
+<<<<<<< HEAD
   final DeveloperProfileController? profileController;
   final NotificationController? notificationController;
+=======
+  final OfflineLocalLlmService? localLlm;
+  final ValueChanged<OfflineLocalLlmService?>? onLocalLlmChanged;
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
   final VoidCallback onSaved;
 
   const SettingsSheet({
@@ -34,8 +43,13 @@ class SettingsSheet extends StatefulWidget {
     this.routePreference = 'auto',
     this.onRouteChanged,
     this.themeController,
+<<<<<<< HEAD
     this.profileController,
     this.notificationController,
+=======
+    this.localLlm,
+    this.onLocalLlmChanged,
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
     required this.onSaved,
   });
 
@@ -47,7 +61,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
   late final TextEditingController _urlCtrl;
   late final TextEditingController _tokCtrl;
   late String _routePref;
-  final OfflineModelManager _modelManager = OfflineModelManager();
+  late final OfflineModelManager _modelManager;
+  int _contextSize = OfflineModelManager.defaultContextSize;
   List<File> _localModels = [];
   bool _downloading = false;
   double _downloadProgress = 0.0;
@@ -62,7 +77,40 @@ class _SettingsSheetState extends State<SettingsSheet> {
     _urlCtrl = TextEditingController(text: widget.apiClient.baseUrl);
     _tokCtrl = TextEditingController(text: widget.apiClient.apiToken);
     _routePref = widget.routePreference;
+    _modelManager = OfflineModelManager(localLlm: widget.localLlm);
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.localLlm != oldWidget.localLlm) {
+      _modelManager.localLlm = widget.localLlm;
+    }
+  }
+
+  Future<void> _activateLocalModel(File modelFile) async {
+    OfflineModelPreset? preset;
+    for (final candidate in OfflineModelManager.presets) {
+      if (candidate.filename == modelFile.uri.pathSegments.last) {
+        preset = candidate;
+        break;
+      }
+    }
+    final nextSize = preset?.contextSize ?? _contextSize;
+    var llm = widget.localLlm;
+    if (llm == null) {
+      llm = OfflineLocalLlmService(
+        modelPath: modelFile.path,
+        contextSize: nextSize,
+      );
+      _modelManager.localLlm = llm;
+      widget.onLocalLlmChanged?.call(llm);
+    }
+    await _modelManager.activateModel(modelFile.path, contextSize: nextSize);
+    if (mounted) {
+      setState(() => _contextSize = _modelManager.activeContextSize);
+    }
   }
 
   Future<void> _load() async {
@@ -73,21 +121,32 @@ class _SettingsSheetState extends State<SettingsSheet> {
       try {
         m = await widget.apiClient.getMetrics();
       } catch (_) {}
-      List<File> models = const [];
-      try {
-        await _modelManager.loadActivePref();
-        models = await _modelManager.listModels();
-      } catch (_) {}
       if (mounted) {
         setState(() {
           _health = h;
           _metrics = m;
           _tools = t;
+        });
+      }
+      await _loadLocalModels();
+    } catch (_) {
+      if (mounted) setState(() => _health = null);
+      await _loadLocalModels();
+    }
+  }
+
+  Future<void> _loadLocalModels() async {
+    try {
+      await _modelManager.loadActivePref();
+      final models = await _modelManager.listModels();
+      if (mounted) {
+        setState(() {
           _localModels = models;
+          _contextSize = _modelManager.activeContextSize;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _health = null);
+      // Local model directory unavailable on this platform/test environment.
     }
   }
 
@@ -445,16 +504,16 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextButton(
-                    onPressed: () async {
-                      await _modelManager.activateModel(m.path);
-                      if (mounted) setState(() {});
-                    },
+                    onPressed: () => _activateLocalModel(m),
                     child: const Text('Activate'),
                   ),
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () async {
+                      final wasActive = _modelManager.activeModelPath == m.path ||
+                          widget.localLlm?.modelPath == m.path;
                       await _modelManager.deleteModel(m.path);
+                      if (wasActive) widget.onLocalLlmChanged?.call(null);
                       final models = await _modelManager.listModels();
                       if (mounted) setState(() => _localModels = models);
                     },
@@ -462,6 +521,29 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ],
               ),
             ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Expanded(child: Text('Offline context window')),
+              SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 2048, label: Text('2K')),
+                  ButtonSegment(value: 4096, label: Text('4K')),
+                ],
+                selected: {_contextSize},
+                onSelectionChanged: (sel) async {
+                  final next = sel.first;
+                  await _modelManager.setActiveContextSize(next);
+                  if (mounted) setState(() => _contextSize = next);
+                },
+              ),
+            ],
+          ),
+          const Text(
+            'Qwen3 1.7B uses 2K by default for the Galaxy M32 RAM budget; '
+            'select 4K for longer conversations or stronger devices.',
+            style: TextStyle(fontSize: 12),
+          ),
           const Divider(height: 28),
           if (widget.themeController != null) ...[
             const Text('Appearance', style: TextStyle(fontWeight: FontWeight.bold)),

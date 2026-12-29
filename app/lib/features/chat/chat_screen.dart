@@ -15,16 +15,25 @@ import '../automation/jobs_screen.dart';
 import '../common/ui_components.dart';
 import '../device_control/mobile_bridge.dart';
 import '../history/history_screen.dart';
+<<<<<<< HEAD
 import '../notifications/local_notification_service.dart';
 import '../notifications/notification_controller.dart';
 import '../notifications/notification_models.dart';
 import '../notifications/notification_panel.dart';
+=======
+import '../offline/canonical_sync.dart';
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 import '../offline/connectivity.dart';
 import '../offline/local_llm.dart';
+import '../offline/local_provider.dart';
+import '../offline/local_tools.dart';
+import '../offline/resource_orchestrator.dart';
+import '../offline/sync_service.dart';
 import '../offline/task_queue.dart';
 import '../profile/developer_profile.dart';
 import '../settings/settings_sheet.dart';
 import '../tools/tools_hub_screen.dart';
+import '../voice/voice_controller.dart';
 
 class ChatScreen extends StatefulWidget {
   final LiteAgentApiClient apiClient;
@@ -33,6 +42,10 @@ class ChatScreen extends StatefulWidget {
   final OfflineLocalLlmService? localLlm;
   final OfflineTaskQueue? taskQueue;
   final ThemeController? themeController;
+  final OfflineSyncService? syncService;
+  final LocalToolRuntime? localToolRuntime;
+  final LocalResourceOrchestrator? resourceOrchestrator;
+  final VoiceService? voiceService;
 
   const ChatScreen({
     super.key,
@@ -42,6 +55,10 @@ class ChatScreen extends StatefulWidget {
     this.localLlm,
     this.taskQueue,
     this.themeController,
+    this.syncService,
+    this.localToolRuntime,
+    this.resourceOrchestrator,
+    this.voiceService,
   });
 
   @override
@@ -62,10 +79,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   late final HubConnectivityWatcher _watcher;
   late final OfflineTaskQueue _taskQueue;
+<<<<<<< HEAD
   late final DeveloperProfileController _profileCtrl;
+=======
+  LocalAgentRunner? _localRunner;
+  OfflineLocalLlmService? _activeLlm;
+  late final VoiceService _voice;
+  late final LocalResourceOrchestrator _resources;
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
   StreamSubscription<SseEvent>? _chatSub;
   StreamSubscription<SseEvent>? _eventsSub;
   StreamSubscription<String>? _localSub;
+  StreamSubscription<LocalAgentEvent>? _localAgentSub;
   StreamSubscription<List<SharedMediaFile>>? _shareSub;
   Timer? _tokenFlushTimer;
   final StringBuffer _tokenBuf = StringBuffer();
@@ -79,6 +104,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String _genStage = '';
   bool _streaming = false;
   bool _authValid = false;
+  bool _listening = false;
+  bool _speakReplies = false;
+  bool _syncing = false;
 
   static const _shortcuts = <(IconData, String, String)>[
     (Icons.auto_awesome_outlined, 'Ask anything', 'Give me a concise briefing on my PC status'),
@@ -98,11 +126,28 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       presenter: _localNotifs,
     );
     _taskQueue = widget.taskQueue ?? OfflineTaskQueue();
+<<<<<<< HEAD
     _profileCtrl = DeveloperProfileController(apiClient: widget.apiClient)..start();
+=======
+    _voice = widget.voiceService ??
+        VoiceService(
+          hubClient: VoiceLoopClient(
+            baseUrl: widget.apiClient.baseUrl,
+            apiToken: widget.apiClient.apiToken,
+          ),
+          local: NativeLocalVoiceAdapter(),
+          resources: widget.resourceOrchestrator,
+        );
+    _resources = widget.resourceOrchestrator ?? _voice.resources;
+    _activeLlm = widget.localLlm;
+    _syncLocalRunner();
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
     _watcher = widget.connectivityWatcher ??
         HubConnectivityWatcher(
           apiClient: widget.apiClient,
           onReconnect: () async {
+            // Background sync first: never touches/loads the local LLM weights.
+            await _runSync();
             await _bootstrap();
             await _profileCtrl.refresh();
             await _taskQueue.flushAll(widget.apiClient);
@@ -116,6 +161,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     unawaited(_localNotifs.init(onTap: _handleLocalNotificationTap));
     unawaited(_notificationCtrl.start());
     _bootstrap();
+    if (widget.syncService != null) unawaited(_runSync());
 
     try {
       _shareSub = ReceiveSharingIntent.instance.getMediaStream().listen(
@@ -131,6 +177,44 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _syncLocalRunner() {
+    final llm = _activeLlm;
+    _localRunner = llm == null
+        ? null
+        : LocalAgentRunner(
+            provider: LocalLlmProvider(llm: llm),
+            toolRuntime: widget.localToolRuntime,
+          );
+  }
+
+  void _handleLocalLlmChanged(OfflineLocalLlmService? next) {
+    final old = _activeLlm;
+    if (old != null && old != next) {
+      unawaited(old.disposeWeights());
+    }
+    if (_resources.isRegistered('llm')) _resources.unregister('llm');
+    if (next != null) {
+      _resources.register(
+        ManagedLocalResource(
+          id: 'llm',
+          kind: LocalResourceKind.llm,
+          load: next.ensureLoaded,
+          unload: next.disposeWeights,
+          isLoaded: () => next.isLoaded,
+        ),
+      );
+    }
+    if (!mounted) {
+      _activeLlm = next;
+      _syncLocalRunner();
+      return;
+    }
+    setState(() {
+      _activeLlm = next;
+      _syncLocalRunner();
+    });
+  }
+
   void _onConnectivityChanged() {
     if (mounted) setState(() {});
   }
@@ -144,6 +228,268 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
       _watcher.pause();
     }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    // Flutter surfaces OS pressure on Android/iOS; shed non-LLM helpers first.
+    unawaited(_resources.onMemoryPressure(MemoryPressureLevel.low));
+  }
+
+  Future<void> _runSync() async {
+    final sync = widget.syncService;
+    if (sync == null || _syncing) return;
+    _syncing = true;
+    try {
+      // SQLite + HTTP only: never loads the on-device LLM weights.
+      await sync.sync();
+    } catch (_) {
+      // Stay offline-first; failed sync leaves the durable outbox intact.
+    } finally {
+      _syncing = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<bool> _requestLocalToolApproval(LocalToolApprovalRequest request) async {
+    if (!mounted) return false;
+    final argsText = const JsonEncoder.withIndent('  ').convert(request.args);
+    final approved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Approve local tool call?'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${request.toolName} (Tier ${request.riskTier})',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(request.description),
+              const SizedBox(height: 10),
+              SelectableText(
+                argsText,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Reject')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Approve')),
+        ],
+      ),
+    );
+    return approved == true;
+  }
+
+  Future<void> _persistOfflineTurn({
+    required String conversationId,
+    required String prompt,
+    required String? assistantContent,
+    required String? userMessageId,
+    required String? assistantMessageId,
+  }) async {
+    final sync = widget.syncService;
+    if (sync == null) return;
+    try {
+      final existingConv = await sync.getLocal('conversation', conversationId);
+      if (existingConv == null || isDeletedValue(existingConv['deleted'])) {
+        await sync.saveLocalEntity(
+          'conversation',
+          {
+            'id': conversationId,
+            'title': _sessionTitle ??
+                (prompt.length > 36 ? '${prompt.substring(0, 36)}…' : prompt),
+            'active_model': 'android-local',
+          },
+          entityId: conversationId,
+        );
+      }
+      final did = await sync.deviceId();
+      if (userMessageId != null) {
+        await sync.saveLocalEntity(
+          'message',
+          {
+            'id': userMessageId,
+            'conversation_id': conversationId,
+            'role': 'user',
+            'content': prompt,
+            'created_at': nowIso(),
+            'device_id': did,
+          },
+          entityId: userMessageId,
+        );
+      }
+      if (assistantMessageId != null &&
+          assistantContent != null &&
+          assistantContent.trim().isNotEmpty) {
+        await sync.saveLocalEntity(
+          'message',
+          {
+            'id': assistantMessageId,
+            'conversation_id': conversationId,
+            'role': 'assistant',
+            'content': assistantContent.trim(),
+            'created_at': nowIso(),
+            'device_id': did,
+          },
+          entityId: assistantMessageId,
+        );
+      }
+    } catch (_) {
+      // Local persistence failure must not break the offline answer.
+    }
+  }
+
+  Future<void> _sendOffline(String prompt) async {
+    final history = _items
+        .where((item) => item['kind'] == 'message')
+        .map((item) => {
+              'role': '${item['role'] ?? 'user'}',
+              'content': '${item['content'] ?? ''}',
+            })
+        .where((m) => (m['content'] ?? '').trim().isNotEmpty)
+        .toList();
+
+    final conversationId = _sessionId ?? newStableId('conv');
+    final userMessageId = newStableId('msg');
+    final assistantMessageId = newStableId('msg');
+    _sessionId = conversationId;
+    _sessionTitle ??= prompt.length > 36 ? '${prompt.substring(0, 36)}…' : prompt;
+    _lastUserPrompt = prompt;
+
+    setState(() {
+      _streaming = true;
+      _genStage = 'Offline local model…';
+      _items.add({
+        'kind': 'message',
+        'id': userMessageId,
+        'conversation_id': conversationId,
+        'role': 'user',
+        'content': prompt,
+      });
+      _items.add({
+        'kind': 'message',
+        'id': assistantMessageId,
+        'conversation_id': conversationId,
+        'role': 'assistant',
+        'content': '',
+      });
+    });
+    _scrollToBottom();
+
+    final runner = _localRunner;
+    if (runner == null || _activeLlm == null) {
+      await _persistOfflineTurn(
+        conversationId: conversationId,
+        prompt: prompt,
+        assistantContent: null,
+        userMessageId: userMessageId,
+        assistantMessageId: null,
+      );
+      if (mounted) {
+        setState(() {
+          _streaming = false;
+          _genStage = '';
+        });
+      }
+      return;
+    }
+
+    final resources = _resources;
+    if (resources.isRegistered('llm')) {
+      try {
+        await resources.acquire('llm');
+      } catch (_) {}
+    }
+
+    void finishTurn({String? error}) {
+      _flushTokens();
+      final assistantText = _items.isNotEmpty
+          ? '${_items.last['content'] ?? ''}'
+          : '';
+      unawaited(
+        _persistOfflineTurn(
+          conversationId: conversationId,
+          prompt: prompt,
+          assistantContent: assistantText,
+          userMessageId: userMessageId,
+          assistantMessageId: assistantMessageId,
+        ).whenComplete(() => _runSync()),
+      );
+      if (resources.isRegistered('llm')) resources.release('llm');
+      if (mounted) {
+        setState(() {
+          _streaming = false;
+          _genStage = error ?? '';
+          if (error != null && _items.isNotEmpty) {
+            _items.last['content'] =
+                '${_items.last['content']}\n\n**$error**'.trim();
+          }
+        });
+      }
+      final finalText = assistantText.trim();
+      if (_speakReplies && finalText.isNotEmpty) {
+        unawaited(_voice.speak(finalText));
+      }
+    }
+
+    _localAgentSub = runner
+        .run(
+          history: history,
+          prompt: prompt,
+          requestApproval: _requestLocalToolApproval,
+        )
+        .listen(
+      (ev) {
+        if (!mounted) return;
+        if (ev.event == 'token') {
+          if (ev.delta != null) _enqueueToken(ev.delta!);
+          return;
+        }
+        _flushTokens();
+        setState(() {
+          if (ev.event == 'tool_start') {
+            _genStage = 'Running ${ev.toolName}…';
+            _items.insert(
+              _items.length - 1,
+              {
+                'kind': 'tool',
+                'tool_name': ev.toolName,
+                'risk_tier': ev.riskTier,
+                'args': ev.args,
+              },
+            );
+          } else if (ev.event == 'tool_result') {
+            final idx = _items.lastIndexWhere((e) => e['kind'] == 'tool');
+            if (idx >= 0) {
+              _items[idx]['output_preview'] =
+                  jsonEncode(ev.result?['output'] ?? ev.result ?? const {});
+              _items[idx]['ok'] = ev.ok;
+            }
+            _genStage = 'Thinking…';
+          } else if (ev.event == 'error') {
+            _genStage = 'Failed';
+            if (_items.isNotEmpty) {
+              _items.last['content'] =
+                  '${_items.last['content']}\n\n**Error:** ${ev.error ?? 'Local model error'}';
+            }
+          } else if (ev.event == 'done') {
+            final finished = ev.status == 'completed';
+            _streaming = false;
+            _genStage = finished ? '' : 'Stopped';
+          }
+        });
+      },
+      onDone: () => finishTurn(),
+      onError: (Object err) => finishTurn(error: 'Offline error: $err'),
+      cancelOnError: true,
+    );
   }
 
   void _enqueueToken(String delta) {
@@ -364,6 +710,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _newChat() {
     _eventsSub?.cancel();
+    if (_localAgentSub != null) {
+      _localAgentSub?.cancel();
+      _localAgentSub = null;
+      if (_resources.isRegistered('llm')) _resources.release('llm');
+    }
     HapticFeedback.selectionClick();
     setState(() {
       _tabIndex = 0;
@@ -382,37 +733,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _lastUserPrompt = prompt;
     HapticFeedback.lightImpact();
 
-    if (!_watcher.isOnline && widget.localLlm != null) {
-      setState(() {
-        _streaming = true;
-        _genStage = 'Offline local model…';
-        _items.add({'kind': 'message', 'role': 'user', 'content': prompt});
-        _items.add({'kind': 'message', 'role': 'assistant', 'content': ''});
-      });
-      _scrollToBottom();
-      _localSub = widget.localLlm!.generate(prompt).listen(
-        (tok) {
-          if (mounted) _enqueueToken(tok);
-        },
-        onDone: () {
-          _flushTokens();
-          if (mounted) {
-            setState(() {
-              _streaming = false;
-              _genStage = '';
-            });
-          }
-        },
-        onError: (_) {
-          _flushTokens();
-          if (mounted) {
-            setState(() {
-              _streaming = false;
-              _genStage = '';
-            });
-          }
-        },
-      );
+    if (!_watcher.isOnline && _activeLlm != null) {
+      unawaited(_sendOffline(prompt));
       return;
     }
 
@@ -510,6 +832,37 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _toggleListening() async {
+    if (_listening) {
+      await _voice.stopListening();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() => _listening = true);
+    final text = await _voice.transcribe(
+      onPartial: (partial) {
+        if (mounted) {
+          _promptCtrl.text = partial;
+          _promptCtrl.selection = TextSelection.collapsed(offset: partial.length);
+        }
+      },
+    );
+    if (!mounted) return;
+    setState(() => _listening = false);
+    final finalText = (text ?? '').trim();
+    if (finalText.isEmpty) return;
+    _promptCtrl.text = finalText;
+    _promptCtrl.selection = TextSelection.collapsed(offset: finalText.length);
+    _send();
+  }
+
+  void _toggleSpeakReplies() {
+    HapticFeedback.selectionClick();
+    setState(() => _speakReplies = !_speakReplies);
+    if (!_speakReplies) unawaited(_voice.stopSpeaking());
+  }
+
   Future<void> _queueForHub() async {
     final prompt = _promptCtrl.text.trim();
     if (prompt.isEmpty) return;
@@ -537,8 +890,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _chatSub = null;
     final localSub = _localSub;
     _localSub = null;
+    final agentSub = _localAgentSub;
+    _localAgentSub = null;
     unawaited(chatSub?.cancel() ?? Future<void>.value());
     unawaited(localSub?.cancel() ?? Future<void>.value());
+    unawaited(agentSub?.cancel() ?? Future<void>.value());
+    if (agentSub != null && _resources.isRegistered('llm')) {
+      _resources.release('llm');
+    }
     if (runId != null && runId.isNotEmpty) {
       unawaited(
         widget.apiClient
@@ -556,12 +915,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _chatSub?.cancel();
     _eventsSub?.cancel();
     _localSub?.cancel();
+    _localAgentSub?.cancel();
     _shareSub?.cancel();
     _watcher.removeListener(_onConnectivityChanged);
     _notificationCtrl.dispose();
     _profileCtrl.dispose();
     if (widget.connectivityWatcher == null) _watcher.dispose();
     if (widget.taskQueue == null) _taskQueue.close();
+    if (widget.voiceService == null) unawaited(_voice.dispose());
     _promptCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -839,6 +1200,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             },
           ),
           IconButton(
+            tooltip: _speakReplies ? 'Speak replies on' : 'Speak replies',
+            icon: Icon(_speakReplies ? Icons.volume_up_rounded : Icons.volume_off_outlined),
+            onPressed: _toggleSpeakReplies,
+          ),
+          if (widget.syncService != null)
+            IconButton(
+              tooltip: _syncing ? 'Syncing…' : 'Sync now',
+              icon: _syncing ? const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ) : const Icon(Icons.sync_rounded),
+              onPressed: _syncing ? null : _runSync,
+            ),
+          IconButton(
             tooltip: 'New chat',
             icon: const Icon(Icons.add_comment_outlined),
             onPressed: _newChat,
@@ -922,6 +1297,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         IconButton(
+                          tooltip: _listening ? 'Stop listening' : 'Voice input',
+                          icon: Icon(_listening ? Icons.mic_off_rounded : Icons.mic_rounded),
+                          onPressed: _listening ? _toggleListening : (_streaming ? null : _toggleListening),
+                        ),
+                        IconButton(
                           tooltip: 'Attach image',
                           icon: const Icon(Icons.attach_file_rounded),
                           onPressed: _streaming ? null : _pickAttachment,
@@ -1004,8 +1384,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         configStore: widget.configStore,
         routePreference: _routePreference,
         themeController: widget.themeController,
+<<<<<<< HEAD
         profileController: _profileCtrl,
         notificationController: _notificationCtrl,
+=======
+        localLlm: _activeLlm,
+        onLocalLlmChanged: _handleLocalLlmChanged,
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         onRouteChanged: (val) => setState(() => _routePreference = val),
         onSaved: _bootstrap,
       ),

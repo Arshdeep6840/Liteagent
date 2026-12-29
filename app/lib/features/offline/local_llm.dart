@@ -9,20 +9,36 @@ abstract class LocalLlmBackend {
   Future<void> dispose();
 }
 
-class LlamaCppBackend implements LocalLlmBackend {
-  LlamaParent? _llama;
+/// Optional capability for backends that can apply an updated context window.
+abstract class ContextAwareLlmBackend {
+  void configureContextSize(int contextSize);
+}
+
+class LlamaCppBackend implements LocalLlmBackend, ContextAwareLlmBackend {
+  int _contextSize;
+
+  LlamaCppBackend({int contextSize = 2048}) : _contextSize = contextSize;
+
+  int get contextSize => _contextSize;
+
+  @override
+  void configureContextSize(int contextSize) {
+    _contextSize = contextSize;
+  }
 
   @override
   Future<void> init(String modelPath) async {
     final loadCommand = LlamaLoad(
       path: modelPath,
       modelParams: ModelParams()..nGpuLayers = 0,
-      contextParams: ContextParams()..nCtx = 4096,
+      contextParams: ContextParams()..nCtx = _contextSize,
       samplingParams: SamplerParams()..temp = 0.2,
     );
     _llama = LlamaParent(loadCommand);
     await _llama!.init();
   }
+
+  LlamaParent? _llama;
 
   @override
   Stream<String> generate(String prompt) {
@@ -39,22 +55,50 @@ class LlamaCppBackend implements LocalLlmBackend {
   }
 }
 
-/// Managed-isolate local 2B-4B GGUF inference with a strict 5-minute idle unload timer (NFR-003).
+/// Managed-isolate local 1.5B-2B GGUF inference with a strict 5-minute idle unload
+/// timer, configurable 2K/4K context, and lazy weight initialization.
 class OfflineLocalLlmService {
   final String modelPath;
   final Duration idleTimeout;
   final LocalLlmBackend _backend;
 
+  int _contextSize;
   Timer? _idleTimer;
   bool _loaded = false;
 
   OfflineLocalLlmService({
     required this.modelPath,
     this.idleTimeout = const Duration(minutes: 5),
+    int contextSize = 2048,
     LocalLlmBackend? backend,
-  }) : _backend = backend ?? LlamaCppBackend();
+  })  : _contextSize = contextSize,
+        _backend = backend ?? LlamaCppBackend(contextSize: contextSize) {
+    _validateContextSize(contextSize);
+    if (_backend is ContextAwareLlmBackend) {
+      (_backend as ContextAwareLlmBackend).configureContextSize(contextSize);
+    }
+  }
 
+  static const List<int> allowedContextSizes = [2048, 4096];
+
+  static void _validateContextSize(int value) {
+    if (!allowedContextSizes.contains(value)) {
+      throw ArgumentError('Unsupported context size $value; use $allowedContextSizes.');
+    }
+  }
+
+  int get contextSize => _contextSize;
   bool get isLoaded => _loaded;
+
+  Future<void> setContextSize(int contextSize) async {
+    _validateContextSize(contextSize);
+    if (contextSize == _contextSize) return;
+    await disposeWeights();
+    _contextSize = contextSize;
+    if (_backend is ContextAwareLlmBackend) {
+      (_backend as ContextAwareLlmBackend).configureContextSize(contextSize);
+    }
+  }
 
   Future<void> ensureLoaded() async {
     _resetIdleTimer();

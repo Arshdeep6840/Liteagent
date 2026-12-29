@@ -45,6 +45,7 @@ from liteagent.config import Settings
 from liteagent.control.planner import AUTONOMOUS_SYSTEM_INSTRUCTIONS
 from liteagent.db import Database
 from liteagent.perf import is_trivial_greeting
+<<<<<<< HEAD
 from liteagent.scheduler.notifications import NotificationService
 from liteagent.schemas import SSEDoneEvent, SSEErrorEvent, SSEStatusEvent, SSETokenEvent
 from liteagent.telemetry import RequestTrace, get_telemetry_store, infer_provider
@@ -82,6 +83,12 @@ def should_use_fast_mode(
     if intent_kind != "general":
         return False
     return not bool(_AGENT_TOOL_KEYWORDS_RE.search(prompt))
+=======
+from liteagent.providers.registry import AIProviderRegistry
+from liteagent.schemas import SSEDoneEvent, SSEErrorEvent, SSEStatusEvent, SSETokenEvent
+from liteagent.tools.execution import ToolExecutionService
+from liteagent.tools.registry import ToolRegistry
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 
 
 def estimate_tokens(text: str) -> int:
@@ -150,7 +157,11 @@ def prune_history_to_budget(
         used += cost
 
     kept = list(reversed(kept_reversed))
+<<<<<<< HEAD
     total_turns = len(paired)
+=======
+    total_turns = sum(1 for m in messages if str(m.get("role", "user")) in {"user", "assistant"})
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
     if len(kept) < total_turns:
         kept.insert(
             0,
@@ -178,6 +189,10 @@ class RuntimeDeps:
     chunks: list[str]
     unattended: bool = False
     owner_id: str = "local-owner"
+<<<<<<< HEAD
+=======
+    tool_service: ToolExecutionService | None = None
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 
 
 class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
@@ -231,9 +246,7 @@ class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
     ) -> str:
         deps = ctx.deps
         deps.step_counter[0] += 1
-        raw_args = (
-            tool_args.model_dump() if isinstance(tool_args, BaseModel) else dict(tool_args)
-        )
+        raw_args = tool_args.model_dump() if isinstance(tool_args, BaseModel) else dict(tool_args)
         output, is_error = await deps.mcp_client.execute_with_policy(
             tool_name=name,
             raw_args=raw_args,
@@ -262,6 +275,83 @@ class _MCPPolicyToolset(AbstractToolset[RuntimeDeps]):
         return output
 
 
+class _RegistryPolicyToolset(AbstractToolset[RuntimeDeps]):
+    """Exposes model-independent built-in tools through the central policy service."""
+
+    def __init__(
+        self,
+        registry: ToolRegistry,
+        allowed_tools: frozenset[str] | None = None,
+    ) -> None:
+        self._registry = registry
+        self._allowed_tools = allowed_tools
+
+    @property
+    def id(self) -> str | None:
+        return "liteagent-builtin"
+
+    async def get_tools(
+        self,
+        ctx: RunContext[RuntimeDeps],
+    ) -> dict[str, ToolsetTool[RuntimeDeps]]:
+        tools: dict[str, ToolsetTool[RuntimeDeps]] = {}
+        for definition in self._registry.enabled_tools():
+            if self._allowed_tools is not None and definition.name not in self._allowed_tools:
+                continue
+            td = ToolDefinition(
+                name=definition.name,
+                description=f"[Tier {definition.risk_tier}] {definition.description}",
+                parameters_json_schema=definition.json_schema(),
+            )
+            tools[definition.name] = ToolsetTool(
+                toolset=self,
+                tool_def=td,
+                max_retries=2,
+                args_validator=definition.args_model.__pydantic_validator__,
+            )
+        return tools
+
+    async def call_tool(
+        self,
+        name: str,
+        tool_args: Any,
+        ctx: RunContext[RuntimeDeps],
+        tool: ToolsetTool[RuntimeDeps],
+    ) -> str:
+        deps = ctx.deps
+        deps.step_counter[0] += 1
+        if deps.tool_service is None:
+            raise ModelRetry("Built-in tool execution service is unavailable.")
+        raw_args = tool_args.model_dump() if isinstance(tool_args, BaseModel) else dict(tool_args)
+        result = await deps.tool_service.execute(
+            tool_name=name,
+            raw_args=raw_args,
+            owner_id=deps.owner_id,
+            session_id=deps.session_id,
+            task_run_id=deps.task_run_id,
+            step=deps.step_counter[0],
+            emit_event=deps.event_queue.put,
+            unattended=deps.unattended,
+            device_id="hub",
+        )
+        await deps.db.update_task_run(
+            deps.task_run_id,
+            status="running",
+            step_count=deps.step_counter[0],
+            state_json=json.dumps(
+                {
+                    "step": deps.step_counter[0],
+                    "last_tool": name,
+                    "is_error": not result.ok,
+                    "partial_text_chars": sum(len(c) for c in deps.chunks),
+                }
+            ),
+        )
+        if not result.ok:
+            raise ModelRetry(result.output)
+        return result.output
+
+
 class AgentRuntime:
     """Runs bounded Pydantic AI streaming tasks with cancellation and SQLite checkpoints."""
 
@@ -272,18 +362,30 @@ class AgentRuntime:
         mcp_client: MCPClientManager,
         event_bus: SessionEventBus | None = None,
         model_factory: Callable[[str], Any] | None = None,
+<<<<<<< HEAD
         notifications: NotificationService | None = None,
+=======
+        tool_registry: ToolRegistry | None = None,
+        tool_service: ToolExecutionService | None = None,
+        provider_registry: AIProviderRegistry | None = None,
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
     ) -> None:
         self.settings = settings
         self.db = db
         self.mcp_client = mcp_client
         self.event_bus = event_bus or SessionEventBus()
         self.model_factory = model_factory
+<<<<<<< HEAD
         self.notifications = notifications or NotificationService(
             event_bus=self.event_bus,
             ntfy_url=settings.ntfy_url,
             db=db,
         )
+=======
+        self.tool_registry = tool_registry
+        self.tool_service = tool_service
+        self.provider_registry = provider_registry
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         self._active_tokens: dict[str, CancellationToken] = {}
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
         self._model_cache: dict[str, Any] = {}
@@ -610,6 +712,11 @@ class AgentRuntime:
         cached = self._model_cache.get(model_name)
         if cached is not None:
             return cached
+        if self.provider_registry is not None:
+            built = self.provider_registry.build_chat_model(model_name)
+            if built is not None:
+                self._model_cache[model_name] = built
+                return built
         if self._provider is None:
             self._provider = OpenAIProvider(
                 base_url=self.settings.llm_base_url,
@@ -723,9 +830,7 @@ class AgentRuntime:
             return
 
         if not exact_msg:
-            reply = (
-                f"What exact message would you like to send to **{recipient}** on WhatsApp?"
-            )
+            reply = f"What exact message would you like to send to **{recipient}** on WhatsApp?"
             async for ev in self._finish_direct_reply(
                 task_run_id=task_run_id,
                 session_id=session_id,
@@ -757,6 +862,7 @@ class AgentRuntime:
             ).model_dump(),
         )
 
+<<<<<<< HEAD
         # If the user already included a phone number (e.g. "Raman (+91 79863 44044)"),
         # skip contact lookup ambiguity and go straight to Tier 2 HITL send!
         if intent.recipient_phone:
@@ -769,6 +875,40 @@ class AgentRuntime:
             res_out, res_err = await self.mcp_client.execute_with_policy(
                 tool_name="whatsapp_resolve_contact",
                 raw_args={"name": recipient},
+=======
+        # Step 1: Tier 0 contact resolution (read-only).
+        res_out, res_err = await self.mcp_client.execute_with_policy(
+            tool_name="whatsapp_resolve_contact",
+            raw_args={"name": recipient},
+            task_run_id=task_run_id,
+            session_id=session_id,
+            step=1,
+            emit_event=_emit,
+            unattended=unattended,
+        )
+        while not emitted.empty():
+            yield emitted.get_nowait()
+
+        try:
+            lookup = (
+                json.loads(res_out) if not res_err else {"status": "unavailable", "reason": res_out}
+            )
+        except Exception:
+            lookup = {"status": "unavailable", "reason": res_out}
+
+        lstatus = lookup.get("status")
+        if lstatus == "ambiguous":
+            matches = lookup.get("matches") or []
+            lines = "\n".join(
+                f"- **{m.get('name')}** ({m.get('phone')}) — *{m.get('source', 'contacts')}*"
+                for m in matches
+            )
+            reply = (
+                f"Multiple contacts match **{recipient}**. Please specify which contact you "
+                f"want to message with:\n> {exact_msg}\n\n{lines}"
+            )
+            async for ev in self._finish_direct_reply(
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
                 task_run_id=task_run_id,
                 session_id=session_id,
                 step=1,
@@ -1346,25 +1486,28 @@ class AgentRuntime:
 
         # Fast path: skip attaching 40+ MCP tool schemas on trivial greetings/acks.
         skip_tools = not image_attachments and is_trivial_greeting(prompt)
-        allowed_tools = (
-            intent_decision.allowed_tools if intent_decision is not None else None
-        )
+        allowed_tools = intent_decision.allowed_tools if intent_decision is not None else None
         # Only restrict to allowed_tools when the MCP server actually has matching tools.
         if allowed_tools is not None and not any(
             t.name in allowed_tools and t.available and t.enabled for t in all_tools
         ):
             allowed_tools = None
-        toolset = (
-            _MCPPolicyToolset(self.mcp_client, allowed_tools=allowed_tools)
-            if (not skip_tools and all_tools)
-            else None
-        )
+        toolsets: list[AbstractToolset[RuntimeDeps]] = []
+        if not skip_tools and all_tools:
+            toolsets.append(_MCPPolicyToolset(self.mcp_client, allowed_tools=allowed_tools))
+        if (
+            not skip_tools
+            and self.tool_registry is not None
+            and self.tool_service is not None
+            and self.tool_registry.enabled_tools()
+        ):
+            toolsets.append(_RegistryPolicyToolset(self.tool_registry, allowed_tools=allowed_tools))
         agent: Agent[RuntimeDeps, str] = Agent(
             model=self._build_model(model_name),
             deps_type=RuntimeDeps,
             instructions=sys_text,
             retries=2,
-            toolsets=[toolset] if toolset else [],
+            toolsets=toolsets,
         )
 
         event_queue: asyncio.Queue[ServerSentEvent | None] = asyncio.Queue()
@@ -1380,6 +1523,10 @@ class AgentRuntime:
             chunks=chunks,
             unattended=unattended,
             owner_id=owner_id,
+<<<<<<< HEAD
+=======
+            tool_service=self.tool_service,
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
         )
 
         run_error: tuple[str, str] | None = None
@@ -1409,9 +1556,7 @@ class AgentRuntime:
                     delta = ""
                     if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
                         delta = ev.part.content
-                    elif isinstance(ev, PartDeltaEvent) and isinstance(
-                        ev.delta, TextPartDelta
-                    ):
+                    elif isinstance(ev, PartDeltaEvent) and isinstance(ev.delta, TextPartDelta):
                         delta = ev.delta.content_delta
                     if delta:
                         if first_token_ms is None:

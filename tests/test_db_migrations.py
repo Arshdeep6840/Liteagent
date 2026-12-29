@@ -63,9 +63,14 @@ async def test_upgrade_from_user_version_zero_preserves_data(tmp_path: Path) -> 
 
 async def test_failed_migration_rolls_back_atomically(tmp_path: Path) -> None:
     db = Database(tmp_path / "rollback.db")
+<<<<<<< HEAD
     await db.initialize()
     current_version = await db.get_schema_version()
     assert current_version == len(MIGRATIONS)
+=======
+    await db.run_migrations([(1, _migrate_v1_baseline)])
+    assert await db.get_schema_version() == 1
+>>>>>>> fccd8bce5157d41ea0481f46aa6b138cfc7f10f0
 
     async def _bad_v2(conn: aiosqlite.Connection) -> None:
         await conn.execute("CREATE TABLE temp_v2 (id INTEGER PRIMARY KEY);")

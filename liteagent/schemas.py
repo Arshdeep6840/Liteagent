@@ -43,17 +43,25 @@ class SessionResponse(BaseModel):
     active_model: str
     created_at: str
     updated_at: str
+    owner_id: str | None = None
+    version: int = 1
+    device_id: str | None = None
 
 
 class MessageResponse(BaseModel):
-    """Persisted message response."""
+    """Persisted message response (adds standardized cross-device fields)."""
 
     id: int
     session_id: str
+    conversation_id: str | None = None
+    client_id: str | None = None
     role: Literal["system", "user", "assistant", "tool"]
     content: str
     token_count: int
     created_at: str
+    device_id: str | None = None
+    version: int = 1
+    updated_at: str | None = None
 
 
 class ToolTraceResponse(BaseModel):
@@ -311,7 +319,7 @@ DoneEvent = SSEDoneEvent
 
 
 class DocumentResponse(BaseModel):
-    """Indexed RAG document metadata."""
+    """Indexed RAG document metadata including embedding contract info."""
 
     id: str
     source_path: str
@@ -320,6 +328,10 @@ class DocumentResponse(BaseModel):
     status: str
     indexed_at: str
     skipped: bool = False
+    version: int = 1
+    embedding_model: str = ""
+    embedding_dim: int = 0
+    embedding_version: str = ""
 
 
 class RAGIngestPathRequest(BaseModel):
@@ -336,7 +348,7 @@ class RAGSearchRequest(BaseModel):
 
 
 class ToolResponse(BaseModel):
-    """Discovered MCP tool metadata."""
+    """Discovered MCP or built-in tool metadata."""
 
     name: str
     tool_name: str = ""
@@ -346,6 +358,8 @@ class ToolResponse(BaseModel):
     enabled: bool
     available: bool
     healthy: bool = True
+    source: str = "mcp"
+    input_schema: dict[str, Any] | None = None
 
 
 class ToolToggleRequest(BaseModel):
