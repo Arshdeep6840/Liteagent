@@ -50,7 +50,7 @@ export function createDeveloperProfileWidget({ buttonEl, modalEl, bodyEl, closeB
       }
       return;
     }
-    const avatarUrl = profile.avatar_url ? String(profile.avatar_url) : "";
+    const avatarUrl = profile.avatar_url ? apiUrl(String(profile.avatar_url)) : "";
     const label = profile.display_name || "My Profile";
     const sub = profile.professional_title || "";
     const initials = initialsFor(label);
@@ -78,8 +78,9 @@ export function createDeveloperProfileWidget({ buttonEl, modalEl, bodyEl, closeB
     }
     const p = profile;
     const initials = initialsFor(p.display_name || "Developer");
-    const avatarHtml = p.avatar_url
-      ? `<img src="${escapeHtml(p.avatar_url)}" alt="${escapeHtml(p.display_name || "Developer")}" />`
+    const resolvedAvatar = p.avatar_url ? apiUrl(String(p.avatar_url)) : "";
+    const avatarHtml = resolvedAvatar
+      ? `<img src="${escapeHtml(resolvedAvatar)}" alt="${escapeHtml(p.display_name || "Developer")}" />`
       : `<span>${escapeHtml(initials || "D")}</span>`;
 
     const contacts = [];

@@ -1375,6 +1375,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
     { name = "apscheduler" },
+    { name = "cryptography" },
     { name = "ddgs" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -1418,6 +1419,7 @@ dev = [
 requires-dist = [
     { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "apscheduler", specifier = ">=3.11.4" },
+    { name = "cryptography", specifier = ">=42.0.0" },
     { name = "ddgs", specifier = ">=9.16.1" },
     { name = "fastapi", specifier = ">=0.168.4" },
     { name = "faster-whisper", marker = "extra == 'voice'", specifier = ">=1.1.0" },

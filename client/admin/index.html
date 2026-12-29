@@ -949,7 +949,7 @@
             ["other", "Custom"],
           ];
           const linksState = Array.isArray(d.social_links) ? d.social_links.map(l => ({ ...l })) : [];
-          let currentAvatarUrl = d.avatar_url || "";
+          let currentAvatarUrl = d.avatar_url ? apiUrl(d.avatar_url) : "";
           const normUrl = (u) => /^https?:\/\//i.test(String(u || "").trim()) ? String(u).trim() : "";
           const igHref = (val) => {
             const v = String(val || "").trim();
@@ -1167,7 +1167,7 @@
               const r = await fetch(apiUrl("/api/v1/admin/profile/avatar"), { method: "POST", headers: headers(), body: fd });
               const data = await r.json().catch(() => ({}));
               if (!r.ok) { setMsg(data.detail || "Upload failed.", true); return; }
-              currentAvatarUrl = data.avatar_url || "";
+              currentAvatarUrl = data.avatar_url ? apiUrl(data.avatar_url) : "";
               renderPreview();
               setMsg("Profile photo updated live across all apps.");
             } catch (err) { setMsg(`Upload error: ${err.message}`, true); }
@@ -1193,7 +1193,7 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(getFormPayload()),
               });
-              currentAvatarUrl = saved.avatar_url || "";
+              currentAvatarUrl = saved.avatar_url ? apiUrl(saved.avatar_url) : "";
               document.getElementById("pf-instagram").value = saved.instagram || "";
               renderPreview();
               setMsg("Saved! All connected Web, Mobile, and Desktop apps updated.");
