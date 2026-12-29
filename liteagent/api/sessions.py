@@ -73,9 +73,22 @@ async def list_session_messages(
         )
     rows = await db.get_messages(session_id, limit=limit, offset=offset)
     traces = await db.get_session_tool_traces(session_id)
+    messages = [
+        MessageResponse(
+            **{
+                **r,
+                "conversation_id": str(r["session_id"]),
+                "client_id": r.get("client_id"),
+                "device_id": r.get("device_id") or "server",
+                "version": int(r.get("version") or 1),
+                "updated_at": r.get("updated_at") or r.get("created_at"),
+            }
+        )
+        for r in rows
+    ]
     return SessionMessagesResponse(
         session_id=session_id,
-        messages=[MessageResponse(**r) for r in rows],
+        messages=messages,
         tool_traces=[ToolTraceResponse(**t) for t in traces],
         limit=limit,
         offset=offset,

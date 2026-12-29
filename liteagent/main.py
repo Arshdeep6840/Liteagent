@@ -25,6 +25,7 @@ from liteagent.api import (
     approvals,
     chat,
     control,
+    data,
     events,
     health,
     jobs,
@@ -37,13 +38,18 @@ from liteagent.api import (
     tools,
     voice,
 )
+from liteagent.api import providers as providers_api
+from liteagent.api import sync as sync_api
 from liteagent.config import get_settings
 from liteagent.db import Database
 from liteagent.logging_config import configure_logging
 from liteagent.memory import MemoryStore
+from liteagent.providers import AIProviderRegistry
 from liteagent.rag.embedder import OllamaEmbedder
 from liteagent.rag.store import RAGStore
 from liteagent.scheduler import ProactiveScheduler
+from liteagent.sync import SyncService
+from liteagent.tools import ToolExecutionService, ToolRegistry
 from liteagent.voice import LazyPiperTTS, LazyWhisperSTT
 
 CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
@@ -65,6 +71,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         llm_base_url=settings.llm_base_url,
         default_model=settings.model,
         embedding_model=settings.embedding_model,
+    )
+    await db.set_embedding_contract(
+        settings.embedding_model,
+        settings.embedding_dim,
+        settings.embedding_version,
     )
 
     embedder = OllamaEmbedder(
@@ -93,11 +104,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     await mcp_client.initialize()
 
+    provider_registry = AIProviderRegistry(settings)
+    tool_registry = ToolRegistry()
+    await tool_registry.sync_to_db(db)
+    tool_execution_service = ToolExecutionService(
+        registry=tool_registry,
+        db=db,
+        settings=settings,
+        approval_manager=approval_manager,
+        memory_store=memory_store,
+        rag_store=rag_store,
+    )
+
     runtime = AgentRuntime(
         settings=settings,
         db=db,
         mcp_client=mcp_client,
         event_bus=event_bus,
+        tool_registry=tool_registry,
+        tool_service=tool_execution_service,
+        provider_registry=provider_registry,
     )
     scheduler = ProactiveScheduler(
         settings=settings,
@@ -124,6 +150,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.mcp_client = mcp_client
     app.state.runtime = runtime
     app.state.scheduler = scheduler
+    app.state.provider_registry = provider_registry
+    app.state.tool_registry = tool_registry
+    app.state.tool_execution_service = tool_execution_service
+    app.state.sync_service = SyncService(db, settings)
     app.state.stt = LazyWhisperSTT()
     app.state.tts = LazyPiperTTS()
 
@@ -137,6 +167,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await rag_store.close()
         await embedder.close()
         await model_router.close()
+        await provider_registry.close()
         await app.state.http_client.aclose()
 
 
@@ -177,6 +208,8 @@ async def add_perf_headers(request: Request, call_next):  # type: ignore[no-unty
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
     return response
+
+
 app.include_router(health.router)
 app.include_router(sessions.router)
 app.include_router(chat.router)
@@ -193,6 +226,9 @@ app.include_router(control.router)
 app.include_router(admin.auth_router)
 app.include_router(admin.router)
 app.include_router(tokens.router)
+app.include_router(sync_api.router)
+app.include_router(providers_api.router)
+app.include_router(data.router)
 
 if CLIENT_DIR.is_dir():
     app.mount("/", StaticFiles(directory=CLIENT_DIR, html=True), name="client")

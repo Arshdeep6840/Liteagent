@@ -187,7 +187,8 @@ class LiteAgentApiClient {
     );
     req.headers.addAll(_authHeaders);
     req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    final resp = await req.send();
+    final resp = await _client.send(req);
+    await resp.stream.drain<void>();
     if (resp.statusCode >= 300) {
       throw Exception('Ingest failed (${resp.statusCode})');
     }
@@ -427,6 +428,309 @@ class LiteAgentApiClient {
         if (result != null) 'result': result,
         if (error != null) 'error': error,
       }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  // -------------------------------------------------------------------------
+  // Cross-device sync, providers, tasks/reminders/preferences, central tools
+  // -------------------------------------------------------------------------
+
+  Future<Map<String, dynamic>> getSyncInfo() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/sync/info'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> pullSync({
+    String? since,
+    String? deviceId,
+    List<String>? entityTypes,
+    bool includeChunks = true,
+    int limit = 500,
+  }) async {
+    final params = <String, String>{
+      'include_chunks': includeChunks.toString(),
+      'limit': '$limit',
+      if (since != null && since.isNotEmpty) 'since': since,
+      if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+      if (entityTypes != null && entityTypes.isNotEmpty) 'entity_types': entityTypes.join(','),
+    };
+    final uri = Uri.parse('$_cleanBase/api/v1/sync/pull').replace(queryParameters: params);
+    final resp = await _client.get(uri, headers: _authHeaders);
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> pushSync({
+    required String deviceId,
+    required List<Map<String, dynamic>> changes,
+    String? idempotencyKey,
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/sync/push'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'device_id': deviceId,
+        'idempotency_key': idempotencyKey,
+        'changes': changes,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getProviders() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/providers'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> decideDelegation({
+    required String prompt,
+    String activeProviderId = 'android-local',
+    bool hubAvailable = true,
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/providers/delegate'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'prompt': prompt,
+        'active_provider_id': activeProviderId,
+        'hub_available': hubAvailable,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? status,
+    bool includeCompleted = true,
+    int limit = 200,
+  }) async {
+    final params = <String, String>{
+      'include_completed': includeCompleted.toString(),
+      'limit': '$limit',
+      if (status != null && status.isNotEmpty) 'status': status,
+    };
+    final uri = Uri.parse('$_cleanBase/api/v1/tasks').replace(queryParameters: params);
+    final resp = await _client.get(uri, headers: _authHeaders);
+    _ensureOk(resp);
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['tasks'] as List? ?? const []).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createTask({
+    required String title,
+    String details = '',
+    int priority = 2,
+    String? dueAt,
+    String? sessionId,
+    String deviceId = 'server',
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/tasks'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'title': title,
+        'details': details,
+        'priority': priority,
+        'due_at': dueAt,
+        'session_id': sessionId,
+        'device_id': deviceId,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateTask(
+    String taskId, {
+    String? title,
+    String? details,
+    String? status,
+    int? priority,
+    String? dueAt,
+    String? deviceId,
+  }) async {
+    final resp = await _client.patch(
+      Uri.parse('$_cleanBase/api/v1/tasks/$taskId'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        if (title != null) 'title': title,
+        if (details != null) 'details': details,
+        if (status != null) 'status': status,
+        if (priority != null) 'priority': priority,
+        if (dueAt != null) 'due_at': dueAt,
+        if (deviceId != null) 'device_id': deviceId,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<void> deleteTask(String taskId) async {
+    final resp = await _client.delete(
+      Uri.parse('$_cleanBase/api/v1/tasks/$taskId'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+  }
+
+  Future<List<Map<String, dynamic>>> listReminders({
+    String? status,
+    int limit = 200,
+  }) async {
+    final params = <String, String>{
+      'limit': '$limit',
+      if (status != null && status.isNotEmpty) 'status': status,
+    };
+    final uri = Uri.parse('$_cleanBase/api/v1/reminders').replace(queryParameters: params);
+    final resp = await _client.get(uri, headers: _authHeaders);
+    _ensureOk(resp);
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['reminders'] as List? ?? const []).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createReminder({
+    required String text,
+    required String remindAt,
+    String? taskId,
+    String deviceId = 'server',
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/reminders'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'text': text,
+        'remind_at': remindAt,
+        'task_id': taskId,
+        'device_id': deviceId,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateReminder(
+    String reminderId, {
+    String? text,
+    String? remindAt,
+    String? status,
+  }) async {
+    final resp = await _client.patch(
+      Uri.parse('$_cleanBase/api/v1/reminders/$reminderId'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        if (text != null) 'text': text,
+        if (remindAt != null) 'remind_at': remindAt,
+        if (status != null) 'status': status,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<void> deleteReminder(String reminderId) async {
+    final resp = await _client.delete(
+      Uri.parse('$_cleanBase/api/v1/reminders/$reminderId'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+  }
+
+  Future<Map<String, dynamic>> listPreferences() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/preferences'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> setPreference(
+    String key,
+    dynamic value, {
+    String deviceId = 'server',
+  }) async {
+    final resp = await _client.put(
+      Uri.parse('$_cleanBase/api/v1/preferences/${Uri.encodeComponent(key)}'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'value': value, 'device_id': deviceId}),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<void> deletePreference(String key) async {
+    final resp = await _client.delete(
+      Uri.parse('$_cleanBase/api/v1/preferences/${Uri.encodeComponent(key)}'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+  }
+
+  Future<Map<String, dynamic>> getToolRegistry() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/tools/registry'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> executeTool({
+    required String toolName,
+    Map<String, dynamic> args = const {},
+    String? sessionId,
+    String? taskRunId,
+    String? idempotencyKey,
+    String deviceId = 'server',
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/tools/execute'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'tool_name': toolName,
+        'args': args,
+        'session_id': sessionId,
+        'task_run_id': taskRunId,
+        'idempotency_key': idempotencyKey,
+        'device_id': deviceId,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> listToolExecutions({
+    String? sessionId,
+    int limit = 100,
+  }) async {
+    final params = <String, String>{
+      'limit': '$limit',
+      if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
+    };
+    final uri =
+        Uri.parse('$_cleanBase/api/v1/tool-executions').replace(queryParameters: params);
+    final resp = await _client.get(uri, headers: _authHeaders);
+    _ensureOk(resp);
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['executions'] as List? ?? const []).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> getRagContract() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/rag/contract'),
+      headers: _authHeaders,
     );
     _ensureOk(resp);
     return jsonDecode(resp.body) as Map<String, dynamic>;

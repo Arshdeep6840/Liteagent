@@ -19,6 +19,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     host: str = Field(default="127.0.0.1")
@@ -61,6 +62,15 @@ class Settings(BaseSettings):
         le=8192,
         validation_alias=AliasChoices("LITEAGENT_EMBED_DIMS", "LITEAGENT_EMBEDDING_DIM"),
     )
+    embedding_version: str = Field(
+        default="1",
+        description="Version tag of the embedding preprocessing/prompt contract.",
+    )
+    android_model: str = Field(
+        default="qwen3-1.7b-instruct-q4_k_m",
+        description="Default quantized on-device Android GGUF model identifier.",
+    )
+    delegation_enabled: bool = Field(default=True)
     memory_dedup_threshold: float = Field(default=0.88, ge=0.5, le=0.999)
     memory_max_inject: int = Field(default=5, ge=1, le=20)
     routing_enabled: bool = Field(default=False)

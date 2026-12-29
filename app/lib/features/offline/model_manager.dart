@@ -14,12 +14,14 @@ class OfflineModelPreset {
   final String filename;
   final String url;
   final String? sha256;
+  final int contextSize;
 
   const OfflineModelPreset({
     required this.name,
     required this.filename,
     required this.url,
     this.sha256,
+    this.contextSize = OfflineModelManager.defaultContextSize,
   });
 }
 
@@ -31,32 +33,52 @@ class _DigestSink implements Sink<Digest> {
   void close() {}
 }
 
-/// Manages local 2B-4B GGUF weights under `<appDocumentsDir>/models/` without
-/// ever touching flutter_secure_storage.
+class DownloadCancelledException implements Exception {
+  const DownloadCancelledException();
+
+  @override
+  String toString() => 'Download cancelled.';
+}
+
+/// Manages local quantized GGUF weights under `<appDocumentsDir>/models/` without
+/// ever touching flutter_secure_storage. Downloads are independent from model loading,
+/// resumable with HTTP Range requests, and verify SHA-256 before atomic rename.
 class OfflineModelManager {
   static const int headroomBytes = 512 * 1024 * 1024; // 512 MB safety headroom
+  static const List<int> allowedContextSizes = [2048, 4096];
+  static const int defaultContextSize = 2048;
   static const List<int> ggufMagic = [0x47, 0x47, 0x55, 0x46]; // "GGUF"
 
   static const List<OfflineModelPreset> presets = [
     OfflineModelPreset(
+      name: 'Qwen 3 1.7B Instruct (Q4_K_M)',
+      filename: 'Qwen3-1.7B-Q4_K_M.gguf',
+      url:
+          'https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf',
+      contextSize: 2048,
+    ),
+    OfflineModelPreset(
       name: 'Qwen 2.5 3B Instruct (Q4_K_M)',
       filename: 'qwen2.5-3b-instruct-q4_k_m.gguf',
-      url: 'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf',
+      url:
+          'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf',
     ),
     OfflineModelPreset(
       name: 'Llama 3.2 3B Instruct (Q4_K_M)',
       filename: 'llama-3.2-3b-instruct-q4_k_m.gguf',
-      url: 'https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf',
+      url:
+          'https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf',
     ),
   ];
 
   final Future<Directory> Function() _modelsDirProvider;
   final Future<int> Function(Directory dir) _freeBytesProvider;
   final http.Client _client;
-  final OfflineLocalLlmService? localLlm;
+  OfflineLocalLlmService? localLlm;
 
   bool _cancelled = false;
   String? _activeModelPath;
+  int _activeContextSize = defaultContextSize;
 
   OfflineModelManager({
     Future<Directory> Function()? modelsDirProvider,
@@ -68,6 +90,15 @@ class OfflineModelManager {
         _client = client ?? http.Client();
 
   String? get activeModelPath => _activeModelPath;
+  int get activeContextSize => _activeContextSize;
+
+  static void validateContextSize(int contextSize) {
+    if (!allowedContextSizes.contains(contextSize)) {
+      throw ArgumentError(
+        'Unsupported context size $contextSize; use one of $allowedContextSizes.',
+      );
+    }
+  }
 
   static Future<Directory> _defaultModelsDir() async {
     final docs = await getApplicationDocumentsDirectory();
@@ -99,9 +130,12 @@ class OfflineModelManager {
     return File(p.join(dir.path, 'models_prefs.json'));
   }
 
-  Future<void> _saveActivePref(String? path) async {
+  Future<void> _savePrefs() async {
     final f = await _prefsFile();
-    await f.writeAsString(jsonEncode({'active_model_path': path}));
+    await f.writeAsString(jsonEncode({
+      'active_model_path': _activeModelPath,
+      'active_context_size': _activeContextSize,
+    }));
   }
 
   Future<String?> loadActivePref() async {
@@ -110,6 +144,10 @@ class OfflineModelManager {
     try {
       final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
       _activeModelPath = data['active_model_path'] as String?;
+      final size = (data['active_context_size'] as num?)?.toInt();
+      _activeContextSize = size != null && allowedContextSizes.contains(size)
+          ? size
+          : defaultContextSize;
       return _activeModelPath;
     } catch (_) {
       return null;
@@ -160,6 +198,32 @@ class OfflineModelManager {
     _cancelled = true;
   }
 
+  Future<String?> _fileSha256(File file) async {
+    final digestSink = _DigestSink();
+    final hasher = sha256.startChunkedConversion(digestSink);
+    await for (final chunk in file.openRead()) {
+      hasher.add(chunk);
+    }
+    hasher.close();
+    return digestSink.value?.toString().toLowerCase();
+  }
+
+  Future<void> _seedHasherFromFile(
+    File file,
+    void Function(List<int> chunk) hasherAdd,
+  ) async {
+    await for (final chunk in file.openRead()) {
+      hasherAdd(chunk);
+    }
+  }
+
+  int? _totalFromContentRange(String? header, int existingLength) {
+    if (header == null) return null;
+    final match = RegExp(r'/(\d+)$').firstMatch(header.trim());
+    if (match != null) return int.tryParse(match.group(1)!);
+    return null;
+  }
+
   Future<File> downloadModel({
     required Uri url,
     required String filename,
@@ -177,68 +241,157 @@ class OfflineModelManager {
     final dir = await _modelsDirProvider();
     final partFile = File(p.join(dir.path, '$filename.part'));
     final finalFile = File(p.join(dir.path, filename));
-    if (await partFile.exists()) await partFile.delete();
+    final expected = expectedSha256?.trim().toLowerCase();
 
+    if (await finalFile.exists()) {
+      if (expected == null || expected.isEmpty) {
+        return finalFile;
+      }
+      final existingHash = await _fileSha256(finalFile);
+      if (existingHash == expected) return finalFile;
+      await finalFile.delete();
+    }
+
+    var existingLength = await partFile.exists() ? await partFile.length() : 0;
     final req = http.Request('GET', url);
+    if (existingLength > 0) {
+      req.headers['Range'] = 'bytes=$existingLength-';
+    }
     final streamed = await _client.send(req);
-    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+
+    var append = existingLength > 0 && streamed.statusCode == 206;
+    final completedResponse = existingLength > 0 && streamed.statusCode == 416;
+    if (!completedResponse &&
+        streamed.statusCode != 200 &&
+        !(streamed.statusCode == 206 && existingLength > 0)) {
+      await streamed.stream.drain<void>();
       throw Exception('Download failed (HTTP ${streamed.statusCode})');
     }
 
-    final totalBytes = streamed.contentLength ?? 0;
-    final freeBytes = await _freeBytesProvider(dir);
-    if (totalBytes > 0 && freeBytes < totalBytes + headroomBytes) {
-      throw Exception(
-        'Insufficient storage: need ${((totalBytes + headroomBytes) / (1024 * 1024)).ceil()} MB free.',
+    if (completedResponse) {
+      await streamed.stream.drain<void>();
+      return _finalizePartFile(
+        partFile: partFile,
+        finalFile: finalFile,
+        expectedSha256: expected,
       );
     }
 
-    final sink = partFile.openWrite();
+    if (!append) {
+      // Server ignored Range or this is a fresh download; restart from byte 0.
+      existingLength = 0;
+    }
+
+    final int totalBytes;
+    if (append) {
+      totalBytes = _totalFromContentRange(streamed.headers['content-range'], existingLength) ??
+          (streamed.contentLength != null && streamed.contentLength! >= 0
+              ? existingLength + streamed.contentLength!
+              : 0);
+    } else {
+      totalBytes = streamed.contentLength ?? -1;
+    }
+
+    final freeBytes = await _freeBytesProvider(dir);
+    if (totalBytes > 0) {
+      final remaining = totalBytes - existingLength;
+      if (freeBytes < remaining + headroomBytes) {
+        await streamed.stream.drain<void>();
+        throw Exception(
+          'Insufficient storage: need ${((remaining + headroomBytes) / (1024 * 1024)).ceil()} MB free.',
+        );
+      }
+    }
+
     final digestSink = _DigestSink();
     final hasher = sha256.startChunkedConversion(digestSink);
-    var received = 0;
+    var received = existingLength;
+    if (append && existingLength > 0) {
+      await _seedHasherFromFile(partFile, hasher.add);
+    }
+
+    final sink = append
+        ? partFile.openWrite(mode: FileMode.append)
+        : partFile.openWrite(mode: FileMode.write);
 
     try {
       await for (final chunk in streamed.stream) {
         if (_cancelled) {
-          throw Exception('Download cancelled.');
+          throw const DownloadCancelledException();
         }
         sink.add(chunk);
         hasher.add(chunk);
         received += chunk.length;
-        onProgress?.call(received, totalBytes);
+        onProgress?.call(received, totalBytes > 0 ? totalBytes : 0);
       }
       await sink.flush();
       await sink.close();
       hasher.close();
 
-      if (expectedSha256 != null && expectedSha256.trim().isNotEmpty) {
+      if (expected != null && expected.isNotEmpty) {
         final actual = digestSink.value.toString().toLowerCase();
-        if (actual != expectedSha256.trim().toLowerCase()) {
+        if (actual != expected) {
+          if (await partFile.exists()) await partFile.delete();
           throw Exception('SHA-256 checksum mismatch (got $actual).');
         }
       }
 
       if (await finalFile.exists()) await finalFile.delete();
       return await partFile.rename(finalFile.path);
-    } catch (_) {
-      await sink.close();
-      if (await partFile.exists()) await partFile.delete();
+    } catch (e) {
+      try {
+        await sink.flush();
+        await sink.close();
+      } catch (_) {}
+      if (e is DownloadCancelledException) {
+        // Keep the partial file so the next download call resumes via Range.
+      }
       rethrow;
     }
   }
 
-  Future<void> activateModel(String path) async {
+  Future<File> _finalizePartFile({
+    required File partFile,
+    required File finalFile,
+    required String? expectedSha256,
+  }) async {
+    if (!await partFile.exists()) {
+      throw Exception('Partial download file is missing.');
+    }
+    if (expectedSha256 != null && expectedSha256.isNotEmpty) {
+      final actual = await _fileSha256(partFile);
+      if (actual != expectedSha256) {
+        await partFile.delete();
+        throw Exception('SHA-256 checksum mismatch (got $actual).');
+      }
+    }
+    if (await finalFile.exists()) await finalFile.delete();
+    return partFile.rename(finalFile.path);
+  }
+
+  Future<void> activateModel(String path, {int? contextSize}) async {
+    final nextSize = contextSize ?? _activeContextSize;
+    validateContextSize(nextSize);
     await localLlm?.disposeWeights();
+    await localLlm?.setContextSize(nextSize);
     _activeModelPath = path;
-    await _saveActivePref(path);
+    _activeContextSize = nextSize;
+    await _savePrefs();
+  }
+
+  Future<void> setActiveContextSize(int contextSize) async {
+    validateContextSize(contextSize);
+    await localLlm?.disposeWeights();
+    await localLlm?.setContextSize(contextSize);
+    _activeContextSize = contextSize;
+    await _savePrefs();
   }
 
   Future<void> deleteModel(String path) async {
     if (_activeModelPath == path) {
       await localLlm?.disposeWeights();
       _activeModelPath = null;
-      await _saveActivePref(null);
+      await _savePrefs();
     }
     final f = File(path);
     if (await f.exists()) await f.delete();
