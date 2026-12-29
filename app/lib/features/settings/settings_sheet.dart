@@ -10,6 +10,8 @@ import '../../core/theme.dart';
 import '../automation/jobs_screen.dart';
 import '../device_control/device_control_screen.dart';
 import '../memory/memory_screen.dart';
+import '../notifications/notification_controller.dart';
+import '../notifications/notification_panel.dart';
 import '../offline/model_manager.dart';
 import '../permissions/permissions_screen.dart';
 import '../profile/developer_profile.dart';
@@ -22,6 +24,7 @@ class SettingsSheet extends StatefulWidget {
   final ValueChanged<String>? onRouteChanged;
   final ThemeController? themeController;
   final DeveloperProfileController? profileController;
+  final NotificationController? notificationController;
   final VoidCallback onSaved;
 
   const SettingsSheet({
@@ -32,6 +35,7 @@ class SettingsSheet extends StatefulWidget {
     this.onRouteChanged,
     this.themeController,
     this.profileController,
+    this.notificationController,
     required this.onSaved,
   });
 
@@ -335,6 +339,17 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       'Peak RSS: ${_metrics!['peak_rss_mb'] ?? _metrics!['rss_mb'] ?? '?'} MB',
                     ),
                   ],
+                ),
+              ),
+            ),
+          ],
+          if (widget.notificationController != null) ...[
+            const SizedBox(height: 10),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                child: NotificationPreferencesCard(
+                  controller: widget.notificationController!,
                 ),
               ),
             ),

@@ -14,6 +14,7 @@ Requirements:
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import io
 import json
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from liteagent.desktop.notifications import DesktopNotificationBridge  # noqa: E402
 from liteagent.voice.orchestrator import VoiceCommandOrchestrator  # noqa: E402
 from liteagent.voice.vad import EnergyVAD  # noqa: E402
 from liteagent.voice.wakeword import OpenWakeWordEngine  # noqa: E402
@@ -116,17 +118,51 @@ async def _dispatch_command(
                 sd.wait()
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="LiteAgent desktop wake-word listener + native notifications"
+    )
+    parser.add_argument(
+        "--notifications-only",
+        action="store_true",
+        help="Only run the native desktop notifications SSE bridge (no microphone).",
+    )
+    parser.add_argument(
+        "--no-notifications",
+        action="store_true",
+        help="Disable the native desktop notification bridge.",
+    )
+    args = parser.parse_args(argv)
+
     hub_url = os.environ.get("LITEAGENT_HUB_URL", "http://127.0.0.1:8000").rstrip("/")
     token = os.environ.get("LITEAGENT_API_TOKEN", "").strip()
     if not token:
         print("Error: set LITEAGENT_API_TOKEN in environment before running desktop_wakeword.py.")
-        sys.exit(1)
+        return 1
+
+    notifications_enabled = (
+        not args.no_notifications
+        and os.environ.get("LITEAGENT_DESKTOP_NOTIFICATIONS", "1").strip().lower()
+        not in {"0", "false", "no", "off"}
+    )
+
+    if args.notifications_only:
+        if not notifications_enabled:
+            print("[notifications] Disabled via --no-notifications / env.")
+            return 0
+        bridge = DesktopNotificationBridge(hub_url=hub_url, token=token)
+        bridge.on_alert = lambda p: print(f"[notification] {p.title}: {p.message}")
+        print(f"[notifications] Listening on {hub_url}/api/v1/notifications/events ...")
+        try:
+            await bridge.run_forever()
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            pass
+        return 0
 
     engine = OpenWakeWordEngine()
     if not engine.package_installed:
         print("openWakeWord is not installed. Run: uv sync --extra voice --extra wakeword")
-        sys.exit(2)
+        return 2
     if not engine.model_exists:
         print(
             "No hey_lite.onnx model found.\n"
@@ -134,7 +170,7 @@ async def main() -> None:
             "LITEAGENT_WAKEWORD_MODEL_PATH.\n"
             "See docs/VOICE_SETUP.md for full instructions."
         )
-        sys.exit(3)
+        return 3
 
     import sounddevice as sd  # type: ignore[import-not-found]
 
@@ -156,6 +192,12 @@ async def main() -> None:
     print(f"[voice] Listening locally for '{engine.phrase}' (Ctrl+C to stop)...")
     capturing = False
     command_chunks: list[bytes] = []
+    bridge_task: asyncio.Task[None] | None = None
+    if notifications_enabled:
+        bridge = DesktopNotificationBridge(hub_url=hub_url, token=token)
+        bridge.on_alert = lambda p: print(f"[notification] {p.title}: {p.message}")
+        bridge_task = asyncio.create_task(bridge.run_forever())
+        print("[notifications] Native desktop notifications bridge active.")
 
     try:
         with sd.RawInputStream(
@@ -194,8 +236,15 @@ async def main() -> None:
     except KeyboardInterrupt:
         print("\n[voice] Stopping listener and releasing microphone.")
     finally:
+        if bridge_task is not None:
+            bridge_task.cancel()
+            try:
+                await bridge_task
+            except (asyncio.CancelledError, Exception):
+                pass
         engine.unload()
+    return 0
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    raise SystemExit(asyncio.run(main()))

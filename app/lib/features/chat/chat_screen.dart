@@ -15,6 +15,10 @@ import '../automation/jobs_screen.dart';
 import '../common/ui_components.dart';
 import '../device_control/mobile_bridge.dart';
 import '../history/history_screen.dart';
+import '../notifications/local_notification_service.dart';
+import '../notifications/notification_controller.dart';
+import '../notifications/notification_models.dart';
+import '../notifications/notification_panel.dart';
 import '../offline/connectivity.dart';
 import '../offline/local_llm.dart';
 import '../offline/task_queue.dart';
@@ -48,6 +52,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _promptCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   final _notifier = LocalApprovalNotifier();
+  final _localNotifs = LocalNotificationService();
+  late final NotificationController _notificationCtrl;
   final List<Map<String, dynamic>> _sessions = [];
   final List<Map<String, dynamic>> _items = [];
   final List<Map<String, dynamic>> _approvals = [];
@@ -87,6 +93,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _notificationCtrl = NotificationController(
+      apiClient: widget.apiClient,
+      presenter: _localNotifs,
+    );
     _taskQueue = widget.taskQueue ?? OfflineTaskQueue();
     _profileCtrl = DeveloperProfileController(apiClient: widget.apiClient)..start();
     _watcher = widget.connectivityWatcher ??
@@ -97,11 +107,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             await _profileCtrl.refresh();
             await _taskQueue.flushAll(widget.apiClient);
             if (_sessionId != null) await _selectSession(_sessionId!);
+            await _notificationCtrl.reconnectNow();
           },
         );
     _watcher.addListener(_onConnectivityChanged);
     _watcher.start();
     _notifier.init();
+    unawaited(_localNotifs.init(onTap: _handleLocalNotificationTap));
+    unawaited(_notificationCtrl.start());
     _bootstrap();
 
     try {
@@ -127,6 +140,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _watcher.start();
       _profileCtrl.refresh();
+      unawaited(_notificationCtrl.reconnectNow());
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
       _watcher.pause();
     }
@@ -198,6 +212,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _bootstrap() async {
+    unawaited(_notificationCtrl.syncToken());
     if (widget.apiClient.apiToken.trim().isEmpty) {
       if (mounted) setState(() => _authValid = false);
       return;
@@ -228,6 +243,39 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (id.isEmpty || _resolvedApprovalIds.contains(id)) return;
     if (_approvals.any((a) => '${a['approval_id']}' == id)) return;
     setState(() => _approvals.add(data));
+  }
+
+  void _handleLocalNotificationTap(String? payload) {
+    if (!mounted) return;
+    unawaited(_openNotificationCenter());
+  }
+
+  Future<void> _openNotificationCenter() async {
+    if (!mounted) return;
+    await showNotificationCenter(
+      context: context,
+      controller: _notificationCtrl,
+      onNavigate: _onNavigateNotification,
+    );
+  }
+
+  Future<void> _onNavigateNotification(NotificationItem item) async {
+    await _notificationCtrl.markRead(item);
+    if (!mounted) return;
+    final chatId = item.relatedChatId?.trim() ?? '';
+    if (chatId.isNotEmpty && _sessions.any((s) => '${s['id']}' == chatId)) {
+      await _selectSession(chatId);
+      return;
+    }
+    if ((item.relatedTaskId?.trim() ?? '').isNotEmpty) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => JobsScreen(apiClient: widget.apiClient),
+        ),
+      );
+      return;
+    }
+    setState(() => _tabIndex = 0);
   }
 
   Future<void> _decideApproval(
@@ -510,6 +558,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _localSub?.cancel();
     _shareSub?.cancel();
     _watcher.removeListener(_onConnectivityChanged);
+    _notificationCtrl.dispose();
     _profileCtrl.dispose();
     if (widget.connectivityWatcher == null) _watcher.dispose();
     if (widget.taskQueue == null) _taskQueue.close();
@@ -758,6 +807,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
         actions: [
           ListenableBuilder(
+            listenable: _notificationCtrl,
+            builder: (ctx, _) {
+              final count = _notificationCtrl.unreadCount;
+              return IconButton(
+                tooltip: count > 0 ? '$count unread notifications' : 'Notifications',
+                onPressed: _openNotificationCenter,
+                icon: Badge.count(
+                  count: count,
+                  maxCount: 99,
+                  isLabelVisible: count > 0,
+                  child: const Icon(Icons.notifications_none_rounded),
+                ),
+              );
+            },
+          ),
+          ListenableBuilder(
             listenable: _profileCtrl,
             builder: (ctx, _) {
               final p = _profileCtrl.profile;
@@ -940,6 +1005,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         routePreference: _routePreference,
         themeController: widget.themeController,
         profileController: _profileCtrl,
+        notificationController: _notificationCtrl,
         onRouteChanged: (val) => setState(() => _routePreference = val),
         onSaved: _bootstrap,
       ),

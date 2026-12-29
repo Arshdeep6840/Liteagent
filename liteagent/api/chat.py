@@ -32,6 +32,36 @@ router = APIRouter(
 )
 
 
+async def _notify_chat_completed(
+    request: Request,
+    *,
+    owner_id: str,
+    session_id: str,
+    task_run_id: str,
+    preview: str,
+    route: str,
+) -> None:
+    """Best-effort chat completion notification; never blocks or breaks SSE."""
+    svc = getattr(request.app.state, "notifications", None)
+    if svc is None:
+        runtime = getattr(request.app.state, "runtime", None)
+        svc = getattr(runtime, "notifications", None)
+    if svc is None:
+        return
+    try:
+        await svc.notify_chat_completed(
+            owner_id=owner_id,
+            session_id=session_id,
+            task_run_id=task_run_id,
+            preview=preview,
+            route=route,
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        pass
+
+
 async def _resolve_session(
     body: ChatStreamRequest,
     request: Request,
@@ -129,6 +159,14 @@ async def chat_stream(
                         content=blocked_msg,
                         token_count=estimate_tokens(blocked_msg),
                     )
+                    await _notify_chat_completed(
+                        request,
+                        owner_id=principal.user_id,
+                        session_id=session_id,
+                        task_run_id=task_run_id,
+                        preview=blocked_msg,
+                        route="permission_blocked",
+                    )
                     yield ServerSentEvent(
                         event="status",
                         data=SSEStatusEvent(
@@ -203,6 +241,14 @@ async def chat_stream(
                 total_ms=float(duration_ms),
                 step_count=1,
                 first_attempt_valid=True,
+            )
+            await _notify_chat_completed(
+                request,
+                owner_id=principal.user_id,
+                session_id=session_id,
+                task_run_id=task_run_id,
+                preview=fast.reply,
+                route="fast_action",
             )
             from liteagent.telemetry import RequestTrace, get_telemetry_store, infer_provider
 
@@ -316,9 +362,15 @@ async def chat_stream(
 
 
 @router.get("/tasks/{task_run_id}", response_model=TaskRunResponse)
-async def get_task_run(task_run_id: str, request: Request) -> TaskRunResponse:
+async def get_task_run(
+    task_run_id: str,
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> TaskRunResponse:
     """Inspect a task run's status, step_count, and intermediate checkpoint state."""
-    row = await request.app.state.db.get_task_run(task_run_id)
+    row = await request.app.state.db.get_task_run_for_owner(
+        task_run_id, principal.user_id
+    )
     if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -328,7 +380,23 @@ async def get_task_run(task_run_id: str, request: Request) -> TaskRunResponse:
 
 
 @router.post("/tasks/{task_run_id}/cancel")
-async def cancel_task(task_run_id: str, request: Request) -> dict[str, object]:
-    """Cancel an active task run immediately."""
+async def cancel_task(
+    task_run_id: str,
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> dict[str, object]:
+    """Cancel a caller-owned active task run immediately."""
+    row = await request.app.state.db.get_task_run_for_owner(
+        task_run_id, principal.user_id
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task run '{task_run_id}' not found.",
+        )
     cancelled = request.app.state.runtime.cancel_task(task_run_id)
+    if not cancelled and row.get("status") in {"running", "waiting_approval"}:
+        cancelled = await request.app.state.db.cancel_task_run_for_owner(
+            task_run_id, principal.user_id
+        )
     return {"task_run_id": task_run_id, "cancelled": cancelled}

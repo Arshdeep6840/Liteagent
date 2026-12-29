@@ -94,14 +94,75 @@ export const api = {
       token,
     }),
 
-  decideApproval: (token, approvalId, decision, rememberMode = null) =>
+  decideApproval: (token, approvalId, decision, rememberMode = null, nonce = null) =>
     request(`/api/v1/approvals/${encodeURIComponent(approvalId)}`, {
       method: "POST",
       token,
       body: {
         decision,
         ...(rememberMode ? { remember_mode: rememberMode } : {}),
+        ...(nonce ? { nonce } : {}),
       },
+    }),
+
+  // ==================== NOTIFICATIONS ====================
+  listNotifications: (token, { filter = "all", limit = 50, offset = 0 } = {}) => {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (filter && filter !== "all") q.set("filter", filter);
+    return request(`/api/v1/notifications?${q.toString()}`, { token });
+  },
+
+  unreadNotificationCount: (token) =>
+    request("/api/v1/notifications/unread-count", { token }),
+
+  markNotificationRead: (token, notificationId, isRead = true) =>
+    request(`/api/v1/notifications/${encodeURIComponent(notificationId)}/read`, {
+      method: "POST",
+      token,
+      body: { is_read: isRead },
+    }),
+
+  markAllNotificationsRead: (token) =>
+    request("/api/v1/notifications/read-all", { method: "POST", token }),
+
+  deleteNotification: (token, notificationId) =>
+    request(`/api/v1/notifications/${encodeURIComponent(notificationId)}`, {
+      method: "DELETE",
+      token,
+    }),
+
+  clearNotifications: (token, { onlyRead = false } = {}) =>
+    request(`/api/v1/notifications${onlyRead ? "?only_read=true" : ""}`, {
+      method: "DELETE",
+      token,
+    }),
+
+  getNotificationPreferences: (token) =>
+    request("/api/v1/notifications/preferences", { token }),
+
+  updateNotificationPreferences: (token, updates) =>
+    request("/api/v1/notifications/preferences", {
+      method: "PATCH",
+      token,
+      body: updates,
+    }),
+
+  retryNotificationDeliveries: (token) =>
+    request("/api/v1/notifications/deliveries/retry", { method: "POST", token }),
+
+  registerNotificationDevice: (token, payload) =>
+    request("/api/v1/notifications/devices", {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  listNotificationDevices: (token) => request("/api/v1/notifications/devices", { token }),
+
+  deleteNotificationDevice: (token, deviceId) =>
+    request(`/api/v1/notifications/devices/${encodeURIComponent(deviceId)}`, {
+      method: "DELETE",
+      token,
     }),
 
   listPermissions: (token) => request("/api/v1/permissions", { token }),

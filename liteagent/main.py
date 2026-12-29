@@ -31,6 +31,7 @@ from liteagent.api import (
     memory,
     metrics,
     models,
+    notifications,
     permissions,
     profile,
     rag,
@@ -47,6 +48,7 @@ from liteagent.memory import MemoryStore
 from liteagent.rag.embedder import OllamaEmbedder
 from liteagent.rag.store import RAGStore
 from liteagent.scheduler import ProactiveScheduler
+from liteagent.scheduler.notifications import NotificationService
 from liteagent.voice import (
     LazyPiperTTS,
     LazyWhisperSTT,
@@ -88,12 +90,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         max_inject=settings.memory_max_inject,
     )
 
+    event_bus = SessionEventBus()
+    notifications = NotificationService(
+        event_bus=event_bus,
+        ntfy_url=settings.ntfy_url,
+        db=db,
+    )
+    await notifications.start()
     approval_manager = ApprovalManager(
         db=db,
         default_timeout_seconds=settings.approval_timeout_seconds,
+        notifications=notifications,
     )
     permission_manager = PermissionManager(db=db)
-    event_bus = SessionEventBus()
     model_router = ModelRouter(settings=settings)
     mcp_client = MCPClientManager(
         settings=settings,
@@ -108,6 +117,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db=db,
         mcp_client=mcp_client,
         event_bus=event_bus,
+        notifications=notifications,
     )
     scheduler = ProactiveScheduler(
         settings=settings,
@@ -115,6 +125,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         runtime=runtime,
         rag_store=rag_store,
         watch_dirs=[settings.workspace_root],
+        notifications=notifications,
     )
     await scheduler.start()
 
@@ -131,6 +142,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.approval_manager = approval_manager
     app.state.permission_manager = permission_manager
     app.state.event_bus = event_bus
+    app.state.notifications = notifications
     app.state.model_router = model_router
     app.state.mcp_client = mcp_client
     app.state.runtime = runtime
@@ -146,6 +158,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.wakeword.unload()
         app.state.stt.unload()
         app.state.tts.unload()
+        await notifications.close()
         await scheduler.close()
         await runtime.close()
         await mcp_client.close()
@@ -199,6 +212,7 @@ app.include_router(approvals.router)
 app.include_router(rag.router)
 app.include_router(tools.router)
 app.include_router(events.router)
+app.include_router(notifications.router)
 app.include_router(voice.router)
 app.include_router(voice.ws_router)
 app.include_router(memory.router)

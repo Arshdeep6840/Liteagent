@@ -40,7 +40,9 @@ class ProactiveScheduler:
         self.notifications = notifications or NotificationService(
             event_bus=runtime.event_bus,
             ntfy_url=settings.ntfy_url,
+            db=db,
         )
+        self._owns_notifications = notifications is None
         validated_dirs: list[Path] = []
         for d in watch_dirs or []:
             validated_dirs.append(resolve_safe_path(d, settings.workspace_root))
@@ -77,6 +79,8 @@ class ProactiveScheduler:
         self._bg_tasks.clear()
         if self._scheduler.running:
             self._scheduler.shutdown(wait=False)
+        if self._owns_notifications:
+            await self.notifications.close()
 
     def get_next_run_at(self, job_id: str) -> str | None:
         """Return next scheduled fire time in ISO-8601 format if scheduled."""
@@ -102,6 +106,7 @@ class ProactiveScheduler:
         cron_expr: str,
         prompt: str,
         session_id: str | None = None,
+        owner_id: str = "local-owner",
     ) -> dict[str, Any]:
         """Persist a scheduled job (enforcing max_tier_auto=0) and schedule it."""
         CronTrigger.from_crontab(cron_expr)
@@ -111,6 +116,7 @@ class ProactiveScheduler:
             prompt=prompt,
             session_id=session_id,
             max_tier_auto=0,
+            owner_id=owner_id,
         )
         if self._scheduler.running:
             self._register_cron_job(job)
@@ -124,8 +130,14 @@ class ProactiveScheduler:
         cron_expr: str | None = None,
         prompt: str | None = None,
         enabled: bool | None = None,
+        owner_id: str | None = None,
     ) -> dict[str, Any] | None:
-        """Update a scheduled job and reschedule/unschedule live."""
+        """Update a scheduled job and reschedule/unschedule live (optional owner guard)."""
+        existing = await self.db.get_scheduled_job(job_id)
+        if existing is None or (
+            owner_id is not None and str(existing.get("owner_id") or "") != owner_id
+        ):
+            return None
         if cron_expr is not None:
             CronTrigger.from_crontab(cron_expr)
         updated = await self.db.update_scheduled_job(
@@ -144,23 +156,41 @@ class ProactiveScheduler:
                 self._scheduler.remove_job(job_id)
         return updated
 
-    async def delete_job(self, job_id: str) -> bool:
-        """Unschedule and delete a job from SQLite."""
+    async def delete_job(self, job_id: str, *, owner_id: str | None = None) -> bool:
+        """Unschedule and delete a job from SQLite (optional owner guard)."""
+        existing = await self.db.get_scheduled_job(job_id)
+        if existing is None or (
+            owner_id is not None and str(existing.get("owner_id") or "") != owner_id
+        ):
+            return False
         if self._scheduler.running and self._scheduler.get_job(job_id) is not None:
             self._scheduler.remove_job(job_id)
         return await self.db.delete_scheduled_job(job_id)
 
-    async def trigger_job_now(self, job_id: str) -> str | None:
+    async def trigger_job_now(
+        self,
+        job_id: str,
+        *,
+        owner_id: str | None = None,
+    ) -> str | None:
         """Run a scheduled job immediately in unattended=True mode and return task_run_id."""
         job = await self.db.get_scheduled_job(job_id)
         if job is None:
             return None
+        if owner_id is not None and str(job.get("owner_id") or "") != owner_id:
+            return None
+        job_owner = str(job.get("owner_id") or "local-owner")
 
         session_id = job.get("session_id")
+        if session_id:
+            owned_session = await self.db.get_session(session_id, owner_id=job_owner)
+            if owned_session is None:
+                session_id = None
         if not session_id:
             sess = await self.db.create_session(
                 title=f"Scheduled: {job['name']}",
                 active_model=self.settings.model,
+                owner_id=job_owner,
             )
             session_id = str(sess["id"])
 
@@ -181,11 +211,17 @@ class ProactiveScheduler:
         run_id_future: asyncio.Future[str] | None = None,
     ) -> list[str]:
         """Execute a scheduled job with unattended=True (Tier 1/2 pause & alert mobile)."""
+        owner_id = str(job.get("owner_id") or "local-owner")
         session_id = session_id_override or job.get("session_id")
+        if session_id:
+            owned_session = await self.db.get_session(session_id, owner_id=owner_id)
+            if owned_session is None:
+                session_id = None
         if not session_id:
             sess = await self.db.create_session(
                 title=f"Scheduled: {job['name']}",
                 active_model=self.settings.model,
+                owner_id=owner_id,
             )
             session_id = str(sess["id"])
 
@@ -195,6 +231,7 @@ class ProactiveScheduler:
         emitted_events: list[str] = []
         final_status = "completed"
         text_chunks: list[str] = []
+        task_run_id = ""
 
         async def _never_disconnected() -> bool:
             return False
@@ -209,9 +246,17 @@ class ProactiveScheduler:
             temperature=0.2,
             is_disconnected=_never_disconnected,
             unattended=True,
+            owner_id=owner_id,
         ):
             if ev.event:
                 emitted_events.append(ev.event)
+            if (
+                isinstance(ev.data, dict)
+                and ev.data.get("session_id") == session_id
+                and ev.data.get("task_run_id")
+                and not task_run_id
+            ):
+                task_run_id = str(ev.data["task_run_id"])
             if (
                 run_id_future is not None
                 and not run_id_future.done()
@@ -225,14 +270,23 @@ class ProactiveScheduler:
                     session_id=session_id,
                     job_name=str(job["name"]),
                     tool_name=str(ev.data.get("tool_name", "")),
+                    owner_id=owner_id,
+                    approval_id=str(ev.data.get("approval_id", "")),
+                    task_run_id=task_run_id,
+                    job_id=str(job.get("id", "")),
+                    expires_at=str(ev.data.get("expires_at", "")),
+                    risk_tier=int(ev.data.get("risk_tier", 1) or 1),
+                    args=ev.data.get("args") if isinstance(ev.data.get("args"), dict) else {},
                 )
             elif ev.event == "token" and isinstance(ev.data, dict):
                 text_chunks.append(str(ev.data.get("delta", "")))
             elif ev.event == "done" and isinstance(ev.data, dict):
                 final_status = str(ev.data.get("status", "completed"))
+                if ev.data.get("task_run_id"):
+                    task_run_id = str(ev.data["task_run_id"])
 
         if run_id_future is not None and not run_id_future.done():
-            run_id_future.set_result("")
+            run_id_future.set_result(task_run_id)
 
         await self.db.mark_scheduled_job_run(str(job["id"]), status=final_status)
         await self.notifications.notify_job_digest(
@@ -240,6 +294,9 @@ class ProactiveScheduler:
             job_name=str(job["name"]),
             status=final_status,
             summary="".join(text_chunks),
+            owner_id=owner_id,
+            job_id=str(job.get("id", "")),
+            task_run_id=task_run_id,
         )
         return emitted_events
 

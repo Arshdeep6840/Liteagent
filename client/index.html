@@ -82,6 +82,12 @@
         </div>
 
         <div class="topbar-right">
+          <button type="button" id="notif-btn" class="top-pill notif-trigger" title="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications">
+            <span data-icon="bell" data-icon-cls="icon-sm"></span>
+            <span class="notif-trigger-label hide-sm">Notifications</span>
+            <span id="notif-badge" class="notif-badge hidden" aria-live="polite">0</span>
+          </button>
+
           <button type="button" id="mcp-btn" class="top-pill" title="MCP servers & tools" aria-haspopup="true" aria-expanded="false">
             <span id="mcp-dot" class="status-dot"></span>
             <span id="mcp-label">MCP</span>
@@ -168,6 +174,33 @@
   <div id="model-popover" class="popover hidden" role="listbox" aria-label="Select model"></div>
   <div id="mcp-popover" class="popover hidden" role="dialog" aria-label="MCP servers"></div>
 
+  <!-- Notification Center Panel -->
+  <div id="notif-popover" class="popover notif-panel hidden" role="dialog" aria-label="Notification Center">
+    <div class="notif-head">
+      <div class="notif-head-title">
+        <span data-icon="bell" data-icon-cls="icon-sm"></span>
+        <span class="popover-title">Notifications</span>
+        <span id="notif-unread-label" class="notif-unread-label hidden">0 unread</span>
+      </div>
+      <div class="notif-head-actions">
+        <button type="button" id="notif-mark-all-btn" class="icon-btn" title="Mark all read" aria-label="Mark all read" data-icon="checkCheck"></button>
+        <button type="button" id="notif-clear-all-btn" class="icon-btn" title="Clear all" aria-label="Clear all" data-icon="trash"></button>
+        <button type="button" id="notif-preferences-btn" class="icon-btn" title="Notification preferences" aria-label="Notification preferences" data-icon="settings"></button>
+      </div>
+    </div>
+    <div class="notif-filters" role="tablist" aria-label="Notification filters">
+      <button type="button" class="notif-filter active" data-nfilter="all" role="tab" aria-selected="true">All</button>
+      <button type="button" class="notif-filter" data-nfilter="unread" role="tab" aria-selected="false">Unread</button>
+      <button type="button" class="notif-filter" data-nfilter="chat" role="tab" aria-selected="false">Chat</button>
+      <button type="button" class="notif-filter" data-nfilter="approvals" role="tab" aria-selected="false">Approvals</button>
+    </div>
+    <div id="notif-list" class="notif-list" role="list"></div>
+    <div id="notif-foot" class="notif-foot">
+      <span id="notif-status" class="notif-status"></span>
+      <button type="button" id="notif-enable-browser-btn" class="btn btn-xs btn-secondary">Enable browser alerts</button>
+    </div>
+  </div>
+
   <!-- Control & Audit Slide-Over Drawer -->
   <div id="control-backdrop" class="drawer-backdrop hidden"></div>
   <aside id="control-drawer" class="drawer hidden" aria-label="Control and audit panel">
@@ -200,6 +233,10 @@
         <button type="button" class="modal-tab" data-stab="voice" role="tab" aria-selected="false">
           <span data-icon="mic" data-icon-cls="icon-sm"></span>
           <span>Voice Assistant</span>
+        </button>
+        <button type="button" class="modal-tab" data-stab="notifications" role="tab" aria-selected="false">
+          <span data-icon="bell" data-icon-cls="icon-sm"></span>
+          <span>Notifications</span>
         </button>
       </div>
       <div id="settings-tab-general" class="modal-body">
@@ -270,6 +307,10 @@
 
       <div id="settings-tab-voice" class="modal-body hidden">
         <div id="voice-panel-root"></div>
+      </div>
+
+      <div id="settings-tab-notifications" class="modal-body hidden">
+        <div id="notification-prefs-root"></div>
       </div>
 
       <div class="modal-foot">

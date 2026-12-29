@@ -437,7 +437,13 @@ def build_dataset(
     return X_train, y_train, X_val, y_val
 
 
-def train_classifier(X_train: np.ndarray, y_train: np.ndarray):
+def train_classifier(X_train: np.ndarray, y_train: np.ndarray, kind: str = "mlp"):
+    if kind == "linear":
+        from sklearn.linear_model import LogisticRegression  # type: ignore[import-not-found]
+
+        clf = LogisticRegression(C=0.05, max_iter=2000, random_state=42)
+        clf.fit(X_train, y_train)
+        return clf
     from sklearn.neural_network import MLPClassifier  # type: ignore[import-not-found]
 
     clf = MLPClassifier(
@@ -462,11 +468,16 @@ def export_onnx(clf, output_path: Path) -> None:
     import onnx
     from onnx import TensorProto, helper, numpy_helper
 
-    coefs = [np.asarray(w, dtype=np.float32) for w in clf.coefs_]
-    intercepts = [np.asarray(b, dtype=np.float32) for b in clf.intercepts_]
+    if hasattr(clf, "coefs_"):
+        coefs = [np.asarray(w, dtype=np.float32) for w in clf.coefs_]
+        intercepts = [np.asarray(b, dtype=np.float32) for b in clf.intercepts_]
+    else:
+        # LogisticRegression stores weights as (1, n_features)
+        coefs = [np.asarray(clf.coef_, dtype=np.float32).T]
+        intercepts = [np.asarray(clf.intercept_, dtype=np.float32)]
     n_layers = len(coefs)
-    if n_layers != 2:
-        raise ValueError("Expected a 2-layer MLP (one hidden layer)")
+    if n_layers not in (1, 2):
+        raise ValueError("Expected a 1- or 2-layer classifier")
 
     nodes = []
     initializers = []
@@ -546,20 +557,42 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1337)
     parser.add_argument("--positives", type=int, default=50)
     parser.add_argument("--save-dataset", type=Path, default=None)
+    parser.add_argument("--load-dataset", type=Path, default=None)
+    parser.add_argument("--classifier", choices=["mlp", "linear"], default="mlp")
     args = parser.parse_args()
 
-    X_train, y_train, X_val, y_val = build_dataset(
-        args.voices_dir,
-        seed=args.seed,
-        augment_positives=args.positives,
-    )
+    if args.load_dataset is not None and args.load_dataset.is_file():
+        loaded = np.load(args.load_dataset)
+        X_train, y_train, X_val, y_val = (
+            loaded["X_train"],
+            loaded["y_train"],
+            loaded["X_val"],
+            loaded["y_val"],
+        )
+    else:
+        X_train, y_train, X_val, y_val = build_dataset(
+            args.voices_dir,
+            seed=args.seed,
+            augment_positives=args.positives,
+        )
+        if args.save_dataset is not None:
+            args.save_dataset.parent.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(
+                args.save_dataset,
+                X_train=X_train,
+                y_train=y_train,
+                X_val=X_val,
+                y_val=y_val,
+            )
     print(
         f"[train] Dataset: train={X_train.shape} pos={int(y_train.sum())} "
         f"neg={int((y_train == 0).sum())}; val={X_val.shape} "
         f"pos={int(y_val.sum())} neg={int((y_val == 0).sum())}"
     )
-    clf = train_classifier(X_train, y_train)
-    print(f"[train] Residual training loss: {clf.loss_:.4f}, iterations: {clf.n_iter_}")
+    clf = train_classifier(X_train, y_train, kind=args.classifier)
+    loss = getattr(clf, "loss_", None)
+    if loss is not None:
+        print(f"[train] Residual training loss: {loss:.4f}, iterations: {clf.n_iter_}")
     export_onnx(clf, args.output)
     evaluate_onnx(args.output, X_val, y_val)
 

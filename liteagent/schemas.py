@@ -110,6 +110,7 @@ class ApprovalDecisionRequest(BaseModel):
     decision: Literal["approve", "reject", "modify"]
     modified_args: dict[str, Any] | None = None
     remember_mode: Literal["always_allow", "ask_me", "always_reject"] | None = None
+    nonce: str | None = Field(default=None, max_length=160)
 
 
 class ApprovalDecisionResponse(BaseModel):
@@ -118,6 +119,118 @@ class ApprovalDecisionResponse(BaseModel):
     approval_id: str
     status: Literal["approved", "modified", "rejected", "timeout"]
     tool_name: str
+
+
+class NotificationResponse(BaseModel):
+    """Persistent per-user notification returned by the Notification Center API."""
+
+    id: str
+    user_id: str
+    title: str
+    message: str
+    notification_type: str
+    category: Literal["chat", "task", "approval", "system"]
+    related_chat_id: str | None = None
+    related_task_id: str | None = None
+    status: Literal["pending", "delivered", "failed"] = "delivered"
+    is_read: bool
+    created_at: str
+    read_at: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    actions: list[str] = Field(default_factory=list)
+
+
+class NotificationListResponse(BaseModel):
+    """Filtered notification history plus authoritative unread counter."""
+
+    items: list[NotificationResponse]
+    unread_count: int
+    limit: int
+    offset: int
+
+
+class UnreadCountResponse(BaseModel):
+    """Unread notification counter used for cross-device badge sync."""
+
+    unread_count: int
+
+
+class NotificationPreferencesResponse(BaseModel):
+    """Synced per-user notification preference toggles."""
+
+    user_id: str
+    chat_completion: bool = True
+    task_approval: bool = True
+    task_completion: bool = True
+    task_failure: bool = True
+    browser_push: bool = True
+    desktop_push: bool = True
+    mobile_push: bool = True
+    sound_enabled: bool = True
+    updated_at: str = ""
+
+
+class NotificationPreferencesUpdate(BaseModel):
+    """Partial PATCH /api/v1/notifications/preferences payload."""
+
+    chat_completion: bool | None = None
+    task_approval: bool | None = None
+    task_completion: bool | None = None
+    task_failure: bool | None = None
+    browser_push: bool | None = None
+    desktop_push: bool | None = None
+    mobile_push: bool | None = None
+    sound_enabled: bool | None = None
+
+
+class NotificationReadRequest(BaseModel):
+    """Optional read-state toggle payload."""
+
+    is_read: bool = True
+
+
+class NotificationDeviceRegisterRequest(BaseModel):
+    """Bind a browser/desktop/mobile push subscription to the authenticated user."""
+
+    device_key: str = Field(min_length=1, max_length=160)
+    device_name: str = Field(default="", max_length=120)
+    platform: Literal["web", "windows", "linux", "macos", "android", "ios"] = "web"
+    push_provider: str = Field(default="", max_length=32)
+    push_token: str = Field(default="", max_length=4000)
+    push_endpoint: str = Field(default="", max_length=1000)
+    push_auth: str = Field(default="", max_length=400)
+    push_p256dh: str = Field(default="", max_length=400)
+    enabled: bool = True
+
+
+class NotificationDeviceResponse(BaseModel):
+    """Sanitized push device metadata (secrets never returned to clients)."""
+
+    id: str
+    device_key: str
+    device_name: str = ""
+    platform: str
+    push_provider: str = ""
+    enabled: bool = True
+    has_push_token: bool = False
+    has_web_subscription: bool = False
+    last_seen_at: str = ""
+    created_at: str = ""
+
+
+class NotificationDevicesResponse(BaseModel):
+    """Bound push devices for the authenticated user."""
+
+    devices: list[NotificationDeviceResponse]
+
+
+class DeliveryRetryResponse(BaseModel):
+    """Result summary for failed-delivery retry sweeps."""
+
+    processed: int = 0
+    sent: int = 0
+    failed: int = 0
+    skipped: int = 0
 
 
 class SSEStatusEvent(BaseModel):

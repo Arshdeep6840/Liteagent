@@ -40,6 +40,7 @@ class SpeakRequest(BaseModel):
     """Text-to-speech synthesis payload (capped at 2,000 chars)."""
 
     text: str = Field(min_length=1, max_length=2000)
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
 
 
 class VoiceSettingsUpdateRequest(BaseModel):
@@ -199,7 +200,7 @@ async def transcribe_audio(
 async def speak_text(body: SpeakRequest, request: Request) -> Response:
     """Synthesize speech WAV audio locally via lazy-loaded piper-tts."""
     try:
-        wav_bytes = await request.app.state.tts.synthesize(body.text)
+        wav_bytes = await request.app.state.tts.synthesize(body.text, speed=body.speed)
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

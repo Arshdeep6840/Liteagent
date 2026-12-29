@@ -500,6 +500,166 @@ async def _migrate_v7_voice_settings(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_v8_notifications(conn: aiosqlite.Connection) -> None:
+    """Add per-user notifications, preferences, devices, deliveries & approval decisions."""
+    # Ownership columns for approval replay and scheduled job isolation.
+    approval_cols = {
+        r[1]
+        for r in await (await conn.execute("PRAGMA table_info(approvals);")).fetchall()
+    }
+    if "owner_id" not in approval_cols:
+        await conn.execute(
+            "ALTER TABLE approvals ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local-owner';"
+        )
+    job_cols = {
+        r[1]
+        for r in await (await conn.execute("PRAGMA table_info(scheduled_jobs);")).fetchall()
+    }
+    if "owner_id" not in job_cols:
+        await conn.execute(
+            "ALTER TABLE scheduled_jobs ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local-owner';"
+        )
+
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS notifications (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL DEFAULT '',
+            notification_type TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'chat' CHECK(
+                category IN ('chat', 'task', 'approval', 'system')
+            ),
+            related_chat_id TEXT,
+            related_task_id TEXT,
+            status TEXT NOT NULL DEFAULT 'delivered' CHECK(
+                status IN ('pending', 'delivered', 'failed')
+            ),
+            is_read INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            read_at TEXT,
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            dedup_key TEXT
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+        ON notifications(user_id, created_at DESC);
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_notifications_user_unread
+        ON notifications(user_id, is_read, created_at DESC);
+        """
+    )
+    await conn.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_user_dedup
+        ON notifications(user_id, dedup_key)
+        WHERE dedup_key IS NOT NULL AND dedup_key != '';
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS notification_preferences (
+            user_id TEXT PRIMARY KEY,
+            chat_completion INTEGER NOT NULL DEFAULT 1,
+            task_approval INTEGER NOT NULL DEFAULT 1,
+            task_completion INTEGER NOT NULL DEFAULT 1,
+            task_failure INTEGER NOT NULL DEFAULT 1,
+            browser_push INTEGER NOT NULL DEFAULT 1,
+            desktop_push INTEGER NOT NULL DEFAULT 1,
+            mobile_push INTEGER NOT NULL DEFAULT 1,
+            sound_enabled INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS notification_devices (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            device_key TEXT NOT NULL,
+            device_name TEXT NOT NULL DEFAULT '',
+            platform TEXT NOT NULL CHECK(
+                platform IN ('web', 'windows', 'linux', 'macos', 'android', 'ios')
+            ),
+            push_provider TEXT NOT NULL DEFAULT '',
+            push_token TEXT NOT NULL DEFAULT '',
+            push_endpoint TEXT NOT NULL DEFAULT '',
+            push_auth TEXT NOT NULL DEFAULT '',
+            push_p256dh TEXT NOT NULL DEFAULT '',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            last_seen_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(user_id, device_key)
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_notification_devices_user
+        ON notification_devices(user_id, enabled);
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS notification_deliveries (
+            id TEXT PRIMARY KEY,
+            notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL,
+            device_id TEXT REFERENCES notification_devices(id) ON DELETE SET NULL,
+            channel TEXT NOT NULL CHECK(
+                channel IN ('in_app', 'sse', 'web_push', 'desktop', 'mobile_push', 'ntfy')
+            ),
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(
+                status IN ('pending', 'sent', 'failed', 'skipped')
+            ),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT,
+            next_retry_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_notification_deliveries_retry
+        ON notification_deliveries(status, next_retry_at);
+        """
+    )
+    await conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_notification_deliveries_user
+        ON notification_deliveries(user_id, created_at DESC);
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS approval_decisions (
+            approval_id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            decision TEXT NOT NULL,
+            nonce TEXT,
+            decided_at TEXT NOT NULL
+        );
+        """
+    )
+    await conn.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_decisions_nonce
+        ON approval_decisions(nonce)
+        WHERE nonce IS NOT NULL AND nonce != '';
+        """
+    )
+
+
 MigrationFn = Callable[[aiosqlite.Connection], Awaitable[None]]
 MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (1, _migrate_v1_baseline),
@@ -509,6 +669,7 @@ MIGRATIONS: list[tuple[int, MigrationFn]] = [
     (5, _migrate_v5_permissions),
     (6, _migrate_v6_developer_profile),
     (7, _migrate_v7_voice_settings),
+    (8, _migrate_v8_notifications),
 ]
 
 
@@ -814,6 +975,43 @@ class Database:
             ).fetchone()
             return dict(row) if row else None
 
+    async def get_task_run_for_owner(
+        self,
+        task_run_id: str,
+        owner_id: str,
+    ) -> dict[str, Any] | None:
+        """Fetch a task run only when it belongs to a session owned by owner_id."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    """
+                    SELECT tr.*
+                    FROM task_runs AS tr
+                    JOIN sessions AS s ON s.id = tr.session_id
+                    WHERE tr.id = ? AND s.owner_id = ?;
+                    """,
+                    (task_run_id, owner_id),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def cancel_task_run_for_owner(self, task_run_id: str, owner_id: str) -> bool:
+        """Mark a caller-owned running/waiting task run cancelled in SQLite."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                UPDATE task_runs
+                SET status = 'cancelled', completed_at = ?
+                WHERE id = ?
+                  AND status IN ('running', 'waiting_approval')
+                  AND session_id IN (SELECT id FROM sessions WHERE owner_id = ?);
+                """,
+                (now, task_run_id, owner_id),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
+
     async def update_task_run(
         self,
         run_id: str,
@@ -926,6 +1124,7 @@ class Database:
         risk_tier: int,
         args_json: str,
         expires_at: str,
+        owner_id: str = "local-owner",
     ) -> None:
         """Persist a pending approval for cross-device replay."""
         now = utc_now_iso()
@@ -934,9 +1133,9 @@ class Database:
                 """
                 INSERT INTO approvals (
                     id, task_run_id, session_id, tool_name, risk_tier,
-                    args_json, status, expires_at, created_at
+                    args_json, status, expires_at, created_at, owner_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?);
                 """,
                 (
                     approval_id,
@@ -947,7 +1146,82 @@ class Database:
                     args_json,
                     expires_at,
                     now,
+                    owner_id,
                 ),
+            )
+            await conn.commit()
+
+    async def get_approval(self, approval_id: str) -> dict[str, Any] | None:
+        """Fetch a single persisted approval row."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute("SELECT * FROM approvals WHERE id = ?;", (approval_id,))
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def list_pending_approvals_for_owner(
+        self,
+        owner_id: str,
+        session_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List pending approvals owned by a specific user."""
+        async with self.connect() as conn:
+            if session_id is not None:
+                cursor = await conn.execute(
+                    "SELECT * FROM approvals WHERE owner_id = ? AND session_id = ? "
+                    "AND status = 'pending' ORDER BY created_at ASC;",
+                    (owner_id, session_id),
+                )
+            else:
+                cursor = await conn.execute(
+                    "SELECT * FROM approvals WHERE owner_id = ? AND status = 'pending' "
+                    "ORDER BY created_at ASC;",
+                    (owner_id,),
+                )
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def get_approval_decision(self, approval_id: str) -> dict[str, Any] | None:
+        """Fetch the recorded final decision for an approval."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM approval_decisions WHERE approval_id = ?;",
+                    (approval_id,),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def get_approval_decision_by_nonce(self, nonce: str) -> dict[str, Any] | None:
+        """Fetch a recorded approval decision by replay-protection nonce."""
+        if not nonce:
+            return None
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM approval_decisions WHERE nonce = ?;",
+                    (nonce,),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def record_approval_decision(
+        self,
+        *,
+        approval_id: str,
+        owner_id: str,
+        decision: str,
+        nonce: str | None = None,
+    ) -> None:
+        """Persist an immutable approval decision (unique approval_id & replay nonce)."""
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO approval_decisions (
+                    approval_id, owner_id, decision, nonce, decided_at
+                )
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (approval_id, owner_id, decision, nonce or None, utc_now_iso()),
             )
             await conn.commit()
 
@@ -1507,6 +1781,7 @@ class Database:
         prompt: str,
         session_id: str | None = None,
         max_tier_auto: int = 0,
+        owner_id: str = "local-owner",
     ) -> dict[str, Any]:
         """Persist a scheduled job (SQL CHECK enforces max_tier_auto = 0)."""
         job_id = str(uuid4())
@@ -1515,11 +1790,12 @@ class Database:
             await conn.execute(
                 """
                 INSERT INTO scheduled_jobs (
-                    id, name, cron_expr, prompt, session_id, max_tier_auto, enabled, created_at
+                    id, name, cron_expr, prompt, session_id, max_tier_auto,
+                    enabled, created_at, owner_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, 1, ?);
+                VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?);
                 """,
-                (job_id, name, cron_expr, prompt, session_id, max_tier_auto, now),
+                (job_id, name, cron_expr, prompt, session_id, max_tier_auto, now, owner_id),
             )
             await conn.commit()
         return {
@@ -1533,6 +1809,7 @@ class Database:
             "last_run_at": None,
             "last_status": None,
             "created_at": now,
+            "owner_id": owner_id,
         }
 
     async def get_scheduled_job(self, job_id: str) -> dict[str, Any] | None:
@@ -1543,10 +1820,19 @@ class Database:
             ).fetchone()
             return dict(row) if row else None
 
-    async def list_scheduled_jobs(self) -> list[dict[str, Any]]:
-        """List persisted scheduled jobs."""
+    async def list_scheduled_jobs(self, owner_id: str | None = None) -> list[dict[str, Any]]:
+        """List persisted scheduled jobs, optionally scoped to owner_id."""
         async with self.connect() as conn:
-            cursor = await conn.execute("SELECT * FROM scheduled_jobs ORDER BY created_at DESC;")
+            if owner_id is not None:
+                cursor = await conn.execute(
+                    "SELECT * FROM scheduled_jobs WHERE owner_id = ? "
+                    "ORDER BY created_at DESC;",
+                    (owner_id,),
+                )
+            else:
+                cursor = await conn.execute(
+                    "SELECT * FROM scheduled_jobs ORDER BY created_at DESC;"
+                )
             return [dict(r) for r in await cursor.fetchall()]
 
     async def update_scheduled_job(
@@ -3124,3 +3410,577 @@ class Database:
             )
             await conn.commit()
         return await self.get_voice_settings(owner_id)
+
+    # --- Persistent Notifications, Preferences, Devices & Deliveries (v8) ---
+
+    async def create_notification_if_absent(
+        self,
+        *,
+        notification_id: str,
+        user_id: str,
+        title: str,
+        message: str,
+        notification_type: str,
+        category: str,
+        related_chat_id: str | None = None,
+        related_task_id: str | None = None,
+        metadata_json: str = "{}",
+        dedup_key: str | None = None,
+        status: str = "delivered",
+        created_at: str | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """Persist a notification once per (user_id, dedup_key), returning (row, created)."""
+        now = created_at or utc_now_iso()
+        dedup = dedup_key.strip() if dedup_key and dedup_key.strip() else None
+        async with self.connect() as conn:
+            await conn.execute("BEGIN IMMEDIATE;")
+            try:
+                if dedup is not None:
+                    existing = await (
+                        await conn.execute(
+                            "SELECT * FROM notifications WHERE user_id = ? AND dedup_key = ?;",
+                            (user_id, dedup),
+                        )
+                    ).fetchone()
+                    if existing is not None:
+                        await conn.rollback()
+                        return dict(existing), False
+                await conn.execute(
+                    """
+                    INSERT INTO notifications (
+                        id, user_id, title, message, notification_type, category,
+                        related_chat_id, related_task_id, status, is_read,
+                        created_at, read_at, metadata_json, dedup_key
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?);
+                    """,
+                    (
+                        notification_id,
+                        user_id,
+                        title,
+                        message,
+                        notification_type,
+                        category,
+                        related_chat_id,
+                        related_task_id,
+                        status,
+                        now,
+                        metadata_json,
+                        dedup,
+                    ),
+                )
+                await conn.commit()
+            except aiosqlite.IntegrityError:
+                await conn.rollback()
+                if dedup is not None:
+                    existing = await (
+                        await conn.execute(
+                            "SELECT * FROM notifications WHERE user_id = ? AND dedup_key = ?;",
+                            (user_id, dedup),
+                        )
+                    ).fetchone()
+                    if existing is not None:
+                        return dict(existing), False
+                raise
+        row = await self.get_notification(notification_id, user_id)
+        assert row is not None
+        return row, True
+
+    async def get_notification(
+        self,
+        notification_id: str,
+        user_id: str,
+    ) -> dict[str, Any] | None:
+        """Fetch one notification scoped to its authenticated owner."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM notifications WHERE id = ? AND user_id = ?;",
+                    (notification_id, user_id),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def list_notifications(
+        self,
+        user_id: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        unread_only: bool = False,
+        category: str | None = None,
+        notification_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List persisted notifications for one user newest-first with filters."""
+        clauses = ["user_id = ?"]
+        params: list[Any] = [user_id]
+        if unread_only:
+            clauses.append("is_read = 0")
+        if category:
+            clauses.append("category = ?")
+            params.append(category)
+        if notification_type:
+            clauses.append("notification_type = ?")
+            params.append(notification_type)
+        params.extend([max(1, min(int(limit), 200)), max(0, int(offset))])
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    f"SELECT * FROM notifications WHERE {' AND '.join(clauses)} "
+                    "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?;",
+                    tuple(params),
+                )
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    async def count_unread_notifications(self, user_id: str) -> int:
+        """Return the unread notification counter for one user."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0;",
+                    (user_id,),
+                )
+            ).fetchone()
+            return int(row["cnt"]) if row else 0
+
+    async def mark_notification_read(
+        self,
+        notification_id: str,
+        user_id: str,
+        *,
+        is_read: bool = True,
+    ) -> dict[str, Any] | None:
+        """Mark one caller-owned notification read/unread and return updated row."""
+        now = utc_now_iso() if is_read else None
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                UPDATE notifications
+                SET is_read = ?, read_at = ?
+                WHERE id = ? AND user_id = ?;
+                """,
+                (1 if is_read else 0, now, notification_id, user_id),
+            )
+            await conn.commit()
+            if cur.rowcount == 0:
+                return None
+        return await self.get_notification(notification_id, user_id)
+
+    async def mark_all_notifications_read(self, user_id: str) -> int:
+        """Mark every unread notification for user_id read, returning updated count."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                """
+                UPDATE notifications
+                SET is_read = 1, read_at = ?
+                WHERE user_id = ? AND is_read = 0;
+                """,
+                (now, user_id),
+            )
+            await conn.commit()
+            return cur.rowcount
+
+    async def delete_notification(self, notification_id: str, user_id: str) -> bool:
+        """Delete one notification only if owned by user_id."""
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                "DELETE FROM notifications WHERE id = ? AND user_id = ?;",
+                (notification_id, user_id),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def clear_notifications(self, user_id: str, *, only_read: bool = False) -> int:
+        """Clear a user's notification history (all or only already-read rows)."""
+        async with self.connect() as conn:
+            if only_read:
+                cur = await conn.execute(
+                    "DELETE FROM notifications WHERE user_id = ? AND is_read = 1;",
+                    (user_id,),
+                )
+            else:
+                cur = await conn.execute(
+                    "DELETE FROM notifications WHERE user_id = ?;",
+                    (user_id,),
+                )
+            await conn.commit()
+            return cur.rowcount
+
+    async def set_notification_status(self, notification_id: str, status: str) -> None:
+        """Update delivery status for a notification."""
+        async with self.connect() as conn:
+            await conn.execute(
+                "UPDATE notifications SET status = ? WHERE id = ?;",
+                (status, notification_id),
+            )
+            await conn.commit()
+
+    async def get_notification_preferences(self, user_id: str) -> dict[str, Any]:
+        """Return per-user notification toggles (defaults all enabled, no row created)."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM notification_preferences WHERE user_id = ?;",
+                    (user_id,),
+                )
+            ).fetchone()
+        defaults: dict[str, Any] = {
+            "user_id": user_id,
+            "chat_completion": True,
+            "task_approval": True,
+            "task_completion": True,
+            "task_failure": True,
+            "browser_push": True,
+            "desktop_push": True,
+            "mobile_push": True,
+            "sound_enabled": True,
+            "updated_at": "",
+        }
+        if row is None:
+            return defaults
+        data = dict(row)
+        return {
+            "user_id": str(data["user_id"]),
+            "chat_completion": bool(data["chat_completion"]),
+            "task_approval": bool(data["task_approval"]),
+            "task_completion": bool(data["task_completion"]),
+            "task_failure": bool(data["task_failure"]),
+            "browser_push": bool(data["browser_push"]),
+            "desktop_push": bool(data["desktop_push"]),
+            "mobile_push": bool(data["mobile_push"]),
+            "sound_enabled": bool(data["sound_enabled"]),
+            "updated_at": str(data["updated_at"] or ""),
+        }
+
+    async def update_notification_preferences(
+        self,
+        user_id: str,
+        updates: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Persist partial notification preference toggles isolated per user."""
+        current = await self.get_notification_preferences(user_id)
+        bool_fields = (
+            "chat_completion",
+            "task_approval",
+            "task_completion",
+            "task_failure",
+            "browser_push",
+            "desktop_push",
+            "mobile_push",
+            "sound_enabled",
+        )
+        merged = {
+            k: bool(updates[k]) if k in updates and updates[k] is not None else current[k]
+            for k in bool_fields
+        }
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO notification_preferences (
+                    user_id, chat_completion, task_approval, task_completion,
+                    task_failure, browser_push, desktop_push, mobile_push,
+                    sound_enabled, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    chat_completion = excluded.chat_completion,
+                    task_approval = excluded.task_approval,
+                    task_completion = excluded.task_completion,
+                    task_failure = excluded.task_failure,
+                    browser_push = excluded.browser_push,
+                    desktop_push = excluded.desktop_push,
+                    mobile_push = excluded.mobile_push,
+                    sound_enabled = excluded.sound_enabled,
+                    updated_at = excluded.updated_at;
+                """,
+                (
+                    user_id,
+                    int(merged["chat_completion"]),
+                    int(merged["task_approval"]),
+                    int(merged["task_completion"]),
+                    int(merged["task_failure"]),
+                    int(merged["browser_push"]),
+                    int(merged["desktop_push"]),
+                    int(merged["mobile_push"]),
+                    int(merged["sound_enabled"]),
+                    now,
+                ),
+            )
+            await conn.commit()
+        return await self.get_notification_preferences(user_id)
+
+    async def upsert_notification_device(
+        self,
+        *,
+        user_id: str,
+        device_key: str,
+        device_name: str = "",
+        platform: str = "web",
+        push_provider: str = "",
+        push_token: str = "",
+        push_endpoint: str = "",
+        push_auth: str = "",
+        push_p256dh: str = "",
+        enabled: bool = True,
+    ) -> dict[str, Any]:
+        """Bind/update a push-capable device to the authenticated user (never shared)."""
+        clean_key = device_key.strip()[:160]
+        if not clean_key:
+            raise ValueError("device_key is required")
+        if platform not in {"web", "windows", "linux", "macos", "android", "ios"}:
+            raise ValueError(f"Unsupported platform '{platform}'")
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM notification_devices WHERE user_id = ? AND device_key = ?;",
+                    (user_id, clean_key),
+                )
+            ).fetchone()
+            if row is None:
+                device_id = str(uuid4())
+                await conn.execute(
+                    """
+                    INSERT INTO notification_devices (
+                        id, user_id, device_key, device_name, platform, push_provider,
+                        push_token, push_endpoint, push_auth, push_p256dh, enabled,
+                        last_seen_at, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        device_id,
+                        user_id,
+                        clean_key,
+                        device_name[:120],
+                        platform,
+                        push_provider[:32],
+                        push_token[:4000],
+                        push_endpoint[:1000],
+                        push_auth[:400],
+                        push_p256dh[:400],
+                        1 if enabled else 0,
+                        now,
+                        now,
+                    ),
+                )
+            else:
+                await conn.execute(
+                    """
+                    UPDATE notification_devices
+                    SET device_name = ?, platform = ?, push_provider = ?,
+                        push_token = ?, push_endpoint = ?, push_auth = ?,
+                        push_p256dh = ?, enabled = ?, last_seen_at = ?
+                    WHERE id = ? AND user_id = ?;
+                    """,
+                    (
+                        device_name[:120] or str(row["device_name"]),
+                        platform,
+                        push_provider[:32] or str(row["push_provider"]),
+                        push_token[:4000] or str(row["push_token"]),
+                        push_endpoint[:1000] or str(row["push_endpoint"]),
+                        push_auth[:400] or str(row["push_auth"]),
+                        push_p256dh[:400] or str(row["push_p256dh"]),
+                        1 if enabled else 0,
+                        now,
+                        str(row["id"]),
+                        user_id,
+                    ),
+                )
+            await conn.commit()
+            saved = await (
+                await conn.execute(
+                    "SELECT * FROM notification_devices WHERE user_id = ? AND device_key = ?;",
+                    (user_id, clean_key),
+                )
+            ).fetchone()
+        assert saved is not None
+        return dict(saved)
+
+    async def list_notification_devices(
+        self,
+        user_id: str,
+        *,
+        enabled_only: bool = False,
+        platform: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List push devices owned by user_id only."""
+        clauses = ["user_id = ?"]
+        params: list[Any] = [user_id]
+        if enabled_only:
+            clauses.append("enabled = 1")
+        if platform:
+            clauses.append("platform = ?")
+            params.append(platform)
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    f"SELECT * FROM notification_devices WHERE {' AND '.join(clauses)} "
+                    "ORDER BY last_seen_at DESC;",
+                    tuple(params),
+                )
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    async def delete_notification_device(self, device_id: str, user_id: str) -> bool:
+        """Unbind a push device owned by user_id."""
+        async with self.connect() as conn:
+            cur = await conn.execute(
+                "DELETE FROM notification_devices WHERE id = ? AND user_id = ?;",
+                (device_id, user_id),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
+
+    async def record_notification_delivery(
+        self,
+        *,
+        notification_id: str,
+        user_id: str,
+        channel: str,
+        device_id: str | None = None,
+        status: str = "pending",
+        attempts: int = 0,
+        last_error: str | None = None,
+        next_retry_at: str | None = None,
+    ) -> dict[str, Any]:
+        """Insert a delivery attempt record for a notification channel/device."""
+        delivery_id = str(uuid4())
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            await conn.execute(
+                """
+                INSERT INTO notification_deliveries (
+                    id, notification_id, user_id, device_id, channel, status,
+                    attempts, last_error, next_retry_at, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    delivery_id,
+                    notification_id,
+                    user_id,
+                    device_id,
+                    channel,
+                    status,
+                    attempts,
+                    last_error[:500] if last_error else None,
+                    next_retry_at,
+                    now,
+                    now,
+                ),
+            )
+            await conn.commit()
+        return {
+            "id": delivery_id,
+            "notification_id": notification_id,
+            "user_id": user_id,
+            "device_id": device_id,
+            "channel": channel,
+            "status": status,
+            "attempts": attempts,
+            "last_error": last_error[:500] if last_error else None,
+            "next_retry_at": next_retry_at,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    async def update_notification_delivery(
+        self,
+        delivery_id: str,
+        *,
+        status: str,
+        attempts: int | None = None,
+        last_error: str | None = None,
+        next_retry_at: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Update delivery outcome/retry state."""
+        now = utc_now_iso()
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM notification_deliveries WHERE id = ?;",
+                    (delivery_id,),
+                )
+            ).fetchone()
+            if row is None:
+                return None
+            data = dict(row)
+            await conn.execute(
+                """
+                UPDATE notification_deliveries
+                SET status = ?, attempts = ?, last_error = ?, next_retry_at = ?, updated_at = ?
+                WHERE id = ?;
+                """,
+                (
+                    status,
+                    attempts if attempts is not None else int(data["attempts"]),
+                    last_error[:500] if last_error else data["last_error"],
+                    next_retry_at
+                    if next_retry_at is not None
+                    else (None if status in {"sent", "skipped"} else data["next_retry_at"]),
+                    now,
+                    delivery_id,
+                ),
+            )
+            await conn.commit()
+        return await self.get_notification_delivery(delivery_id)
+
+    async def get_notification_delivery(self, delivery_id: str) -> dict[str, Any] | None:
+        """Fetch one delivery record by ID."""
+        async with self.connect() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM notification_deliveries WHERE id = ?;",
+                    (delivery_id,),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def list_notification_deliveries(
+        self,
+        *,
+        user_id: str | None = None,
+        notification_id: str | None = None,
+        status: str | None = None,
+        channel: str | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """List delivery attempts ordered newest-first (filtered by user/notification)."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if user_id is not None:
+            clauses.append("user_id = ?")
+            params.append(user_id)
+        if notification_id is not None:
+            clauses.append("notification_id = ?")
+            params.append(notification_id)
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if channel is not None:
+            clauses.append("channel = ?")
+            params.append(channel)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, min(int(limit), 500)))
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    f"SELECT * FROM notification_deliveries {where} "
+                    "ORDER BY created_at DESC LIMIT ?;",
+                    tuple(params),
+                )
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    async def touch_notification_device(self, device_id: str, user_id: str) -> None:
+        """Refresh last_seen_at for a bound notification device."""
+        async with self.connect() as conn:
+            await conn.execute(
+                "UPDATE notification_devices SET last_seen_at = ? WHERE id = ? AND user_id = ?;",
+                (utc_now_iso(), device_id, user_id),
+            )
+            await conn.commit()

@@ -160,6 +160,7 @@ class LiteAgentApiClient {
     required String decision,
     Map<String, dynamic>? modifiedArgs,
     String? rememberMode,
+    String? nonce,
   }) async {
     final resp = await _client.post(
       Uri.parse('$_cleanBase/api/v1/approvals/$approvalId'),
@@ -168,9 +169,176 @@ class LiteAgentApiClient {
         'decision': decision,
         if (modifiedArgs != null) 'modified_args': modifiedArgs,
         if (rememberMode != null && rememberMode.isNotEmpty) 'remember_mode': rememberMode,
+        if (nonce != null && nonce.isNotEmpty) 'nonce': nonce,
       }),
     );
     _ensureOk(resp);
+  }
+
+  // ==================== NOTIFICATIONS (persistent, per-user sync) ====================
+
+  Future<Map<String, dynamic>> listNotifications({
+    String filter = 'all',
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final params = <String, String>{
+      'limit': '$limit',
+      'offset': '$offset',
+      if (filter.isNotEmpty && filter != 'all') 'filter': filter,
+    };
+    final uri = Uri.parse('$_cleanBase/api/v1/notifications').replace(
+      queryParameters: params,
+    );
+    final resp = await _client.get(uri, headers: _authHeaders);
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<int> getUnreadNotificationCount() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/notifications/unread-count'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['unread_count'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<Map<String, dynamic>> markNotificationRead(
+    String notificationId, {
+    bool isRead = true,
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/notifications/${Uri.encodeComponent(notificationId)}/read'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'is_read': isRead}),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> markAllNotificationsRead() async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/notifications/read-all'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> deleteNotification(String notificationId) async {
+    final resp = await _client.delete(
+      Uri.parse('$_cleanBase/api/v1/notifications/${Uri.encodeComponent(notificationId)}'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> clearNotifications({bool onlyRead = false}) async {
+    final uri = Uri.parse('$_cleanBase/api/v1/notifications').replace(
+      queryParameters: onlyRead ? const {'only_read': 'true'} : null,
+    );
+    final resp = await _client.delete(uri, headers: _authHeaders);
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getNotificationPreferences() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/notifications/preferences'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateNotificationPreferences(
+    Map<String, bool> updates,
+  ) async {
+    final resp = await _client.patch(
+      Uri.parse('$_cleanBase/api/v1/notifications/preferences'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode(updates),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> retryNotificationDeliveries() async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/notifications/deliveries/retry'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> registerNotificationDevice({
+    required String deviceKey,
+    required String deviceName,
+    required String platform,
+    String pushProvider = '',
+    String pushToken = '',
+    String pushEndpoint = '',
+    String pushAuth = '',
+    String pushP256dh = '',
+    bool enabled = true,
+  }) async {
+    final resp = await _client.post(
+      Uri.parse('$_cleanBase/api/v1/notifications/devices'),
+      headers: {..._authHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'device_key': deviceKey,
+        'device_name': deviceName,
+        'platform': platform,
+        if (pushProvider.isNotEmpty) 'push_provider': pushProvider,
+        if (pushToken.isNotEmpty) 'push_token': pushToken,
+        if (pushEndpoint.isNotEmpty) 'push_endpoint': pushEndpoint,
+        if (pushAuth.isNotEmpty) 'push_auth': pushAuth,
+        if (pushP256dh.isNotEmpty) 'push_p256dh': pushP256dh,
+        'enabled': enabled,
+      }),
+    );
+    _ensureOk(resp);
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> listNotificationDevices() async {
+    final resp = await _client.get(
+      Uri.parse('$_cleanBase/api/v1/notifications/devices'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['devices'] as List? ?? const []).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> deleteNotificationDevice(String deviceId) async {
+    final resp = await _client.delete(
+      Uri.parse('$_cleanBase/api/v1/notifications/devices/${Uri.encodeComponent(deviceId)}'),
+      headers: _authHeaders,
+    );
+    _ensureOk(resp);
+  }
+
+  /// Per-user authenticated SSE stream for notifications and read-state sync.
+  Stream<SseEvent> streamNotificationEvents() async* {
+    final req = http.Request('GET', Uri.parse('$_cleanBase/api/v1/notifications/events'));
+    req.headers.addAll({
+      ..._authHeaders,
+      'Accept': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+    });
+    final streamed = await _client.send(req);
+    if (streamed.statusCode == 401) {
+      throw Exception('401 Unauthorized: notification stream requires a valid token');
+    }
+    if (streamed.statusCode != 200) {
+      throw Exception('Notification stream failed (${streamed.statusCode})');
+    }
+    yield* _parseSse(streamed.stream);
   }
 
   Future<Map<String, dynamic>> getPermissions() async {

@@ -45,6 +45,7 @@ from liteagent.config import Settings
 from liteagent.control.planner import AUTONOMOUS_SYSTEM_INSTRUCTIONS
 from liteagent.db import Database
 from liteagent.perf import is_trivial_greeting
+from liteagent.scheduler.notifications import NotificationService
 from liteagent.schemas import SSEDoneEvent, SSEErrorEvent, SSEStatusEvent, SSETokenEvent
 from liteagent.telemetry import RequestTrace, get_telemetry_store, infer_provider
 
@@ -271,17 +272,91 @@ class AgentRuntime:
         mcp_client: MCPClientManager,
         event_bus: SessionEventBus | None = None,
         model_factory: Callable[[str], Any] | None = None,
+        notifications: NotificationService | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
         self.mcp_client = mcp_client
         self.event_bus = event_bus or SessionEventBus()
         self.model_factory = model_factory
+        self.notifications = notifications or NotificationService(
+            event_bus=self.event_bus,
+            ntfy_url=settings.ntfy_url,
+            db=db,
+        )
         self._active_tokens: dict[str, CancellationToken] = {}
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
         self._model_cache: dict[str, Any] = {}
         self._provider: OpenAIProvider | None = None
         self._fast_http: httpx.AsyncClient | None = None
+
+    async def _safe_notify(self, coro: Any) -> None:
+        """Isolate notification delivery failures from AI task execution."""
+        try:
+            await coro
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
+    async def _notify_completion(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        task_run_id: str,
+        status: str,
+        preview: str = "",
+        route: str = "default",
+        tools_used: bool = False,
+        error: str = "",
+    ) -> None:
+        try:
+            if status == "completed":
+                if tools_used:
+                    await self._safe_notify(
+                        self.notifications.notify_task_completed(
+                            owner_id=owner_id,
+                            session_id=session_id,
+                            task_run_id=task_run_id,
+                            title="Agent workflow completed",
+                            summary=preview,
+                            route=route,
+                            metadata={"tools_used": True},
+                        )
+                    )
+                else:
+                    await self._safe_notify(
+                        self.notifications.notify_chat_completed(
+                            owner_id=owner_id,
+                            session_id=session_id,
+                            task_run_id=task_run_id,
+                            preview=preview,
+                            route=route,
+                        )
+                    )
+            elif status == "failed":
+                await self._safe_notify(
+                    self.notifications.notify_task_failed(
+                        owner_id=owner_id,
+                        session_id=session_id,
+                        task_run_id=task_run_id,
+                        summary=preview or error,
+                        error=error,
+                    )
+                )
+            elif status == "cancelled":
+                await self._safe_notify(
+                    self.notifications.notify_task_cancelled(
+                        owner_id=owner_id,
+                        session_id=session_id,
+                        task_run_id=task_run_id,
+                    )
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
 
     def _get_fast_http(self) -> httpx.AsyncClient:
         if self._fast_http is None or self._fast_http.is_closed:
@@ -313,6 +388,8 @@ class AgentRuntime:
         trace: RequestTrace,
         t_start: float,
         memory_context: Sequence[str] | None = None,
+        owner_id: str = "local-owner",
+        unattended: bool = False,
     ) -> AsyncIterator[ServerSentEvent]:
         """Direct keep-alive streaming path with ZERO MCP tool schemas (sub-second TTFT)."""
         trace.exec_mode = "fast"
@@ -436,6 +513,16 @@ class AgentRuntime:
                 state_json=json.dumps({"code": run_error[0], "error": run_error[1]}),
                 completed=True,
             )
+            if not unattended:
+                await self._notify_completion(
+                    owner_id=owner_id,
+                    session_id=session_id,
+                    task_run_id=task_run_id,
+                    status="failed",
+                    preview=run_error[1],
+                    route="fast",
+                    error=run_error[1],
+                )
             yield ServerSentEvent(
                 event="error",
                 data=SSEErrorEvent(
@@ -474,6 +561,15 @@ class AgentRuntime:
             step_count=0,
             first_attempt_valid=True,
         )
+        if not unattended:
+            await self._notify_completion(
+                owner_id=owner_id,
+                session_id=session_id,
+                task_run_id=task_run_id,
+                status=final_status,
+                preview=full_text,
+                route="fast",
+            )
         if not cancelled:
             done_ev = ServerSentEvent(
                 event="done",
@@ -534,6 +630,8 @@ class AgentRuntime:
         step_count: int = 0,
         status: str = "completed",
         state_extra: dict[str, Any] | None = None,
+        owner_id: str = "local-owner",
+        unattended: bool = False,
     ) -> AsyncIterator[ServerSentEvent]:
         await self.db.add_message(
             session_id=session_id,
@@ -548,6 +646,16 @@ class AgentRuntime:
             state_json=json.dumps(state_extra or {"route": route}),
             completed=True,
         )
+        if not unattended:
+            await self._notify_completion(
+                owner_id=owner_id,
+                session_id=session_id,
+                task_run_id=task_run_id,
+                status="failed" if status == "failed" else "completed",
+                preview=reply,
+                route=route,
+                tools_used=step_count > 0,
+            )
         self._active_tokens.pop(task_run_id, None)
         yield ServerSentEvent(
             event="status",
@@ -608,6 +716,8 @@ class AgentRuntime:
                 route="message",
                 reply=reply,
                 state_extra={"intent": "message", "whatsapp_available": False},
+                owner_id=owner_id,
+                unattended=unattended,
             ):
                 yield ev
             return
@@ -623,6 +733,8 @@ class AgentRuntime:
                 route="message",
                 reply=reply,
                 state_extra={"intent": "message", "awaiting": "message_text"},
+                owner_id=owner_id,
+                unattended=unattended,
             ):
                 yield ev
             return
@@ -695,6 +807,8 @@ class AgentRuntime:
                     reply=reply,
                     step_count=1,
                     state_extra={"intent": "message", "status": "ambiguous"},
+                    owner_id=owner_id,
+                    unattended=unattended,
                 ):
                     yield ev
                 return
@@ -716,6 +830,8 @@ class AgentRuntime:
                     reply=reply,
                     step_count=1,
                     state_extra={"intent": "message", "status": lstatus},
+                    owner_id=owner_id,
+                    unattended=unattended,
                 ):
                     yield ev
                 return
@@ -799,6 +915,17 @@ class AgentRuntime:
             state_json=json.dumps({"intent": "message", "recipient": contact["name"]}),
             completed=True,
         )
+        if not unattended:
+            await self._notify_completion(
+                owner_id=owner_id,
+                session_id=session_id,
+                task_run_id=task_run_id,
+                status=final_status,
+                preview=reply,
+                route="message",
+                tools_used=True,
+                error="" if final_status == "completed" else send_out,
+            )
         self._active_tokens.pop(task_run_id, None)
         yield ServerSentEvent(
             event="token",
@@ -845,6 +972,8 @@ class AgentRuntime:
                 route="news",
                 reply=reply,
                 state_extra={"intent": "news", "search_news_available": False},
+                owner_id=owner_id,
+                unattended=unattended,
             ):
                 yield ev
             return
@@ -958,6 +1087,17 @@ class AgentRuntime:
             step_count=1,
             first_attempt_valid=final_status == "completed",
         )
+        if not unattended:
+            await self._notify_completion(
+                owner_id=owner_id,
+                session_id=session_id,
+                task_run_id=task_run_id,
+                status="failed" if final_status == "failed" else "completed",
+                preview=reply,
+                route="news",
+                tools_used=True,
+                error="" if final_status == "completed" else out_raw,
+            )
         self._active_tokens.pop(task_run_id, None)
         yield ServerSentEvent(
             event="token",
@@ -1036,6 +1176,8 @@ class AgentRuntime:
                 trace=trace,
                 t_start=t_start,
                 memory_context=memory_context,
+                owner_id=owner_id,
+                unattended=unattended,
             ):
                 yield ev
             return
@@ -1118,6 +1260,15 @@ class AgentRuntime:
                 state_json=json.dumps({"intent": "web_search", "web_search_available": False}),
                 completed=True,
             )
+            if not unattended:
+                await self._notify_completion(
+                    owner_id=owner_id,
+                    session_id=session_id,
+                    task_run_id=task_run_id,
+                    status="completed",
+                    preview=msg,
+                    route="web_search",
+                )
             self._active_tokens.pop(task_run_id, None)
             yield ServerSentEvent(
                 event="status",
@@ -1342,6 +1493,17 @@ class AgentRuntime:
                         completed=True,
                     )
                 )
+                if not unattended:
+                    await asyncio.shield(
+                        self._notify_completion(
+                            owner_id=owner_id,
+                            session_id=session_id,
+                            task_run_id=task_run_id,
+                            status="cancelled",
+                            preview="".join(chunks)[:160],
+                            route=effective_route,
+                        )
+                    )
             except Exception:
                 pass
             raise
@@ -1373,6 +1535,17 @@ class AgentRuntime:
                 state_json=json.dumps({"code": run_error[0], "error": run_error[1]}),
                 completed=True,
             )
+            if not unattended:
+                await self._notify_completion(
+                    owner_id=owner_id,
+                    session_id=session_id,
+                    task_run_id=task_run_id,
+                    status="failed",
+                    preview=full_text[:160] or run_error[1],
+                    route=effective_route,
+                    tools_used=step_counter[0] > 0,
+                    error=run_error[1],
+                )
             err_ev = ServerSentEvent(
                 event="error",
                 data=SSEErrorEvent(
@@ -1419,6 +1592,16 @@ class AgentRuntime:
             step_count=step_counter[0],
             first_attempt_valid=True,
         )
+        if not unattended:
+            await self._notify_completion(
+                owner_id=owner_id,
+                session_id=session_id,
+                task_run_id=task_run_id,
+                status=final_status,
+                preview=full_text,
+                route=effective_route,
+                tools_used=step_counter[0] > 0,
+            )
         if not cancelled:
             done_ev = ServerSentEvent(
                 event="done",

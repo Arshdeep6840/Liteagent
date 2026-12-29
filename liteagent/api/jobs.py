@@ -8,7 +8,7 @@ from apscheduler.triggers.cron import CronTrigger
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 
-from liteagent.security import verify_bearer_token
+from liteagent.security import AuthPrincipal, get_current_principal, verify_bearer_token
 
 
 def _validate_cron(expr: str) -> str:
@@ -98,33 +98,56 @@ def _to_job_response(job: dict[str, object], request: Request) -> JobResponse:
 
 
 @router.get("/jobs", response_model=list[JobResponse])
-async def list_jobs(request: Request) -> list[JobResponse]:
-    """List persisted scheduled jobs with last_run_at, last_status, and next_run_at."""
-    rows = await request.app.state.db.list_scheduled_jobs()
+async def list_jobs(
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> list[JobResponse]:
+    """List the caller's persisted scheduled jobs with last/next run metadata."""
+    rows = await request.app.state.db.list_scheduled_jobs(owner_id=principal.user_id)
     return [_to_job_response(r, request) for r in rows]
 
 
 @router.post("/jobs", response_model=JobResponse, status_code=status.HTTP_201_CREATED)
-async def create_job(body: JobCreateRequest, request: Request) -> JobResponse:
-    """Create and schedule a new cron job (max_tier_auto=0 enforced)."""
+async def create_job(
+    body: JobCreateRequest,
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> JobResponse:
+    """Create and schedule a new caller-owned cron job (max_tier_auto=0 enforced)."""
+    if body.session_id:
+        owned = await request.app.state.db.get_session(
+            body.session_id, owner_id=principal.user_id
+        )
+        if owned is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Session '{body.session_id}' not found.",
+            )
     job = await request.app.state.scheduler.add_job(
         name=body.name,
         cron_expr=body.cron_expr,
         prompt=body.prompt,
         session_id=body.session_id,
+        owner_id=principal.user_id,
     )
     return _to_job_response(job, request)
 
 
 @router.patch("/jobs/{job_id}", response_model=JobResponse)
-async def update_job(job_id: str, body: JobUpdateRequest, request: Request) -> JobResponse:
-    """Update a scheduled job's settings or enabled state live."""
+async def update_job(
+    job_id: str,
+    body: JobUpdateRequest,
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> JobResponse:
+    """Update a caller-owned scheduled job's settings or enabled state live."""
     updated = await request.app.state.scheduler.update_job(
         job_id,
         name=body.name,
         cron_expr=body.cron_expr,
         prompt=body.prompt,
         enabled=body.enabled,
+        owner_id=principal.user_id,
     )
     if updated is None:
         raise HTTPException(
@@ -135,9 +158,15 @@ async def update_job(job_id: str, body: JobUpdateRequest, request: Request) -> J
 
 
 @router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_job(job_id: str, request: Request) -> Response:
-    """Unschedule and delete a scheduled job."""
-    deleted = await request.app.state.scheduler.delete_job(job_id)
+async def delete_job(
+    job_id: str,
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> Response:
+    """Unschedule and delete a caller-owned scheduled job."""
+    deleted = await request.app.state.scheduler.delete_job(
+        job_id, owner_id=principal.user_id
+    )
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -154,10 +183,12 @@ async def delete_job(job_id: str, request: Request) -> Response:
 async def trigger_job(
     job_id: str,
     request: Request,
-    _: Annotated[str, Depends(verify_bearer_token)],
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
 ) -> JobRunTriggerResponse:
-    """Trigger a scheduled job immediately in unattended=True mode."""
-    task_run_id = await request.app.state.scheduler.trigger_job_now(job_id)
+    """Trigger a caller-owned scheduled job immediately in unattended=True mode."""
+    task_run_id = await request.app.state.scheduler.trigger_job_now(
+        job_id, owner_id=principal.user_id
+    )
     if task_run_id is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

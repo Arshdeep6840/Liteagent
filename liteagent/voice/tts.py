@@ -56,7 +56,10 @@ class LazyPiperTTS:
         if self._voice is not None:
             return self._voice
         try:
-            from piper.voice import PiperVoice  # type: ignore[import-not-found]
+            try:
+                from piper_tts.voice import PiperVoice  # type: ignore[import-not-found]
+            except ImportError:
+                from piper.voice import PiperVoice  # type: ignore[import-not-found]
         except ImportError as exc:
             raise RuntimeError(
                 "piper-tts is not installed. Install optional voice extra: "
@@ -65,17 +68,52 @@ class LazyPiperTTS:
         self._voice = PiperVoice.load(self.model_path)
         return self._voice
 
-    async def synthesize(self, text: str) -> bytes:
-        """Synthesize text to WAV bytes locally."""
+    @staticmethod
+    def _synthesis_config(speed: float) -> Any:
+        try:
+            try:
+                from piper_tts.config import SynthesisConfig  # type: ignore[import-not-found]
+            except ImportError:
+                from piper.config import SynthesisConfig  # type: ignore[import-not-found]
+        except ImportError:
+            return None
+        clamped = max(0.5, min(float(speed), 2.0))
+        return SynthesisConfig(length_scale=1.0 / clamped, normalize_audio=True, volume=1.0)
+
+    async def synthesize(self, text: str, speed: float = 1.0) -> bytes:
+        """Synthesize text to WAV bytes locally (optional speed 0.5x-2.0x)."""
         self._schedule_unload()
         if self._synthesize_fn is not None:
             return await asyncio.to_thread(self._synthesize_fn, text)
 
         def _run() -> bytes:
             voice = self._ensure_loaded()
+            cfg = self._synthesis_config(speed)
             buf = io.BytesIO()
             with wave.open(buf, "wb") as wav_file:
-                voice.synthesize(text, wav_file)
+                synthesize_wav = getattr(voice, "synthesize_wav", None)
+                if callable(synthesize_wav) and cfg is not None:
+                    synthesize_wav(text, wav_file, syn_config=cfg)
+                elif callable(synthesize_wav):
+                    synthesize_wav(text, wav_file)
+                elif cfg is not None:
+                    # Older/newer streaming-only piper builds.
+                    chunks = list(voice.synthesize(text, syn_config=cfg))
+                    if not chunks:
+                        return b""
+                    import numpy as np
+
+                    wav_file.setnchannels(1)
+                    wav_file.setsampwidth(2)
+                    wav_file.setframerate(int(chunks[0].sample_rate))
+                    wav_file.writeframes(
+                        b"".join(
+                            np.asarray(c.audio_int16_array, dtype=np.int16).tobytes()
+                            for c in chunks
+                        )
+                    )
+                else:
+                    voice.synthesize(text, wav_file)
             return buf.getvalue()
 
         return await asyncio.to_thread(_run)

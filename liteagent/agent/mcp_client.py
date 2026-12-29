@@ -469,6 +469,7 @@ class MCPClientManager:
                 timeout_seconds=self.settings.approval_timeout_seconds,
                 validator=_validate_modified,
                 on_created=_on_created,
+                owner_id=owner_id,
                 extra_meta={
                     "description": spec.description[:240],
                     "category": decision.category,
@@ -541,6 +542,16 @@ class MCPClientManager:
                     ).model_dump(),
                 )
             )
+            if audit_id:
+                await self._notify_approval_finished(
+                    owner_id=owner_id,
+                    approval_id=audit_id,
+                    tool_name=tool_name,
+                    task_run_id=task_run_id,
+                    session_id=session_id,
+                    ok=False,
+                    preview=err_msg,
+                )
             return err_msg, True
 
         duration_ms = int((time.monotonic() - t0) * 1000)
@@ -578,7 +589,47 @@ class MCPClientManager:
                 ).model_dump(),
             )
         )
+        if audit_id:
+            await self._notify_approval_finished(
+                owner_id=owner_id,
+                approval_id=audit_id,
+                tool_name=tool_name,
+                task_run_id=task_run_id,
+                session_id=session_id,
+                ok=not is_error,
+                preview=bounded,
+            )
         return bounded, is_error
+
+    async def _notify_approval_finished(
+        self,
+        *,
+        owner_id: str,
+        approval_id: str,
+        tool_name: str,
+        task_run_id: str,
+        session_id: str,
+        ok: bool,
+        preview: str,
+    ) -> None:
+        """Emit approved-task completion notification without affecting execution."""
+        notifications = getattr(self.approval_manager, "notifications", None)
+        if notifications is None:
+            return
+        try:
+            await notifications.notify_approval_completed(
+                owner_id=owner_id,
+                approval_id=approval_id,
+                tool_name=tool_name,
+                task_run_id=task_run_id,
+                session_id=session_id,
+                ok=ok,
+                preview=preview,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
 
     async def close(self) -> None:
         """Close all MCP server workers cleanly."""

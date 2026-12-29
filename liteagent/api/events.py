@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from liteagent.schemas import SSEApprovalRequiredEvent
-from liteagent.security import verify_bearer_token
+from liteagent.security import AuthPrincipal, get_current_principal, verify_bearer_token
 
 router = APIRouter(
     prefix="/api/v1",
@@ -19,8 +19,14 @@ router = APIRouter(
 )
 
 
-async def _ensure_session(session_id: str, request: Request) -> str:
-    if await request.app.state.db.get_session(session_id) is None:
+async def _ensure_session(
+    session_id: str,
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
+) -> str:
+    """Ensure the session exists AND belongs to the authenticated caller."""
+    session = await request.app.state.db.get_session(session_id, owner_id=principal.user_id)
+    if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Session '{session_id}' not found.",
@@ -32,12 +38,14 @@ async def _ensure_session(session_id: str, request: Request) -> str:
 async def session_events(
     session_id: Annotated[str, Depends(_ensure_session)],
     request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_current_principal)],
 ) -> AsyncIterable[ServerSentEvent]:
-    """Read-only SSE subscription replaying pending approvals and streaming live events."""
+    """Read-only SSE subscription replaying owned pending approvals and live events."""
     db = request.app.state.db
     event_bus = request.app.state.event_bus
 
-    for item in await db.list_pending_approvals(session_id):
+    pending = await db.list_pending_approvals_for_owner(principal.user_id, session_id)
+    for item in pending:
         yield ServerSentEvent(
             event="approval_required",
             data=SSEApprovalRequiredEvent(

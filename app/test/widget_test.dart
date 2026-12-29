@@ -186,7 +186,7 @@ void main() {
               'args': {'path': 'out.txt', 'content': 'orig'},
               'expires_at': DateTime.now().toUtc().add(const Duration(minutes: 5)).toIso8601String(),
             },
-            onDecide: (decision, modified) async {
+            onDecide: (decision, modified, {rememberMode}) async {
               decisions.add((decision, modified));
             },
           ),

@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { icon } from "./icons.js";
 import { escapeHtml, renderMarkdown } from "./markdown.js";
 import { createPermissionsPanel } from "./permissions.js";
+import { createNotificationCenter } from "./notifications.js";
 import { createDeveloperProfileWidget } from "./profile.js";
 import { createVoiceAssistant } from "./voice.js";
 
@@ -142,6 +143,7 @@ const els = {
   settingsTabGeneral: $("settings-tab-general"),
   settingsTabPermissions: $("settings-tab-permissions"),
   settingsTabVoice: $("settings-tab-voice"),
+  settingsTabNotifications: $("settings-tab-notifications"),
   permPanelRoot: $("perm-panel-root"),
   voicePanelRoot: $("voice-panel-root"),
   voiceMicBtn: $("voice-mic-btn"),
@@ -1445,11 +1447,14 @@ const permissionsPanel = createPermissionsPanel({
 function switchSettingsTab(tab) {
   const isPerm = tab === "permissions";
   const isVoice = tab === "voice";
+  const isNotif = tab === "notifications";
   els.settingsModalBox.classList.toggle("modal-wide", isPerm);
-  els.settingsTabGeneral.classList.toggle("hidden", isPerm || isVoice);
+  els.settingsTabGeneral.classList.toggle("hidden", isPerm || isVoice || isNotif);
   els.settingsTabPermissions.classList.toggle("hidden", !isPerm);
   els.settingsTabVoice?.classList.toggle("hidden", !isVoice);
+  els.settingsTabNotifications?.classList.toggle("hidden", !isNotif);
   if (isVoice) voiceAssistant?.load();
+  if (isNotif) notificationCenter?.refresh();
   els.settingsModal.querySelectorAll(".modal-tab").forEach((btn) => {
     const active = btn.dataset.stab === tab;
     btn.classList.toggle("active", active);
@@ -1460,6 +1465,7 @@ function switchSettingsTab(tab) {
 
 function openSettings(tab = "general") {
   closePopovers();
+  notificationCenter?.closePanel();
   els.settingsTokenInput.value = state.token;
   els.settingsSysPrompt.value = state.systemPrompt;
   els.settingsTemp.value = String(state.temperature);
@@ -1549,6 +1555,7 @@ async function refreshIdentity() {
     state.identity = null;
     loadPins();
     updateAuthUI();
+    notificationCenter?.setToken("");
     return;
   }
   try {
@@ -1558,6 +1565,7 @@ async function refreshIdentity() {
   }
   loadPins();
   updateAuthUI();
+  notificationCenter?.setToken(state.token);
 }
 
 // ==================== HEALTH POLLING ====================
@@ -1672,6 +1680,7 @@ function bindEvents() {
     localStorage.removeItem(STORAGE.token);
     els.settingsTokenInput.value = "";
     updateAuthUI();
+    notificationCenter?.setToken("");
     renderSessions();
     renderWelcome();
     els.settingsMetricsWrap.classList.add("hidden");
@@ -1759,6 +1768,7 @@ function bindEvents() {
       startNewChat();
     } else if (e.key === "Escape") {
       closePopovers();
+      notificationCenter?.closePanel();
       closeControlDrawer();
       closeSettings();
       closeTokenModal();
@@ -1783,6 +1793,7 @@ function startNewChat() {
 
 let profileWidget = null;
 let voiceAssistant = null;
+let notificationCenter = null;
 
 // ==================== BOOT ====================
 async function boot() {
@@ -1792,6 +1803,22 @@ async function boot() {
   bindEvents();
   updateModelDisplay();
   renderWelcome();
+  notificationCenter = createNotificationCenter({
+    api,
+    icon,
+    escapeHtml,
+    toast,
+    getToken: () => state.token,
+    onNavigate: async (item) => {
+      if (item?.related_chat_id) {
+        await selectSession(item.related_chat_id);
+        closeMobileSidebar();
+      } else if (item?.related_task_id) {
+        openControlDrawer();
+      }
+    },
+    onOpenSettings: (tab) => openSettings(tab),
+  });
   profileWidget = createDeveloperProfileWidget({
     buttonEl: $("profile-btn"),
     modalEl: $("profile-modal"),
