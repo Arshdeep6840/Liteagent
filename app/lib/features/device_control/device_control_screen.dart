@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
+import '../common/glass_orb.dart';
 import 'mobile_bridge.dart';
 
 class DeviceControlScreen extends StatefulWidget {
@@ -120,14 +121,17 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
     final stopped = _controlStatus?['emergency_stopped'] == true;
     final roots = (_controlStatus?['allowed_roots'] as List?)?.join(', ') ?? '-';
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('PC & Mobile Control'),
-        actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
-        ],
-      ),
-      body: _loading
+    return LiteAgentAtmosphericBackdrop(
+      glowCenter: const Alignment(0.25, -0.85),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: const Text('PC & Mobile Control'),
+          actions: [
+            IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          ],
+        ),
+        body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(16),
@@ -226,6 +230,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                   ),
               ],
             ),
+      ),
     );
   }
 }

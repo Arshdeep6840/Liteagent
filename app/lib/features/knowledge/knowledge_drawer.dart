@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
+import '../common/glass_orb.dart';
 import '../common/ui_components.dart';
 
 class KnowledgeDrawer extends StatefulWidget {
@@ -82,18 +83,21 @@ class _KnowledgeDrawerState extends State<KnowledgeDrawer> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Knowledge (RAG)'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh documents',
-            icon: const Icon(Icons.refresh),
-            onPressed: _refresh,
-          ),
-        ],
-      ),
-      body: Padding(
+    return LiteAgentAtmosphericBackdrop(
+      glowCenter: const Alignment(0.25, -0.85),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: const Text('Knowledge (RAG)'),
+          actions: [
+            IconButton(
+              tooltip: 'Refresh documents',
+              icon: const Icon(Icons.refresh),
+              onPressed: _refresh,
+            ),
+          ],
+        ),
+        body: Padding(
         padding: const EdgeInsets.all(LiteAgentTokens.lg),
         child: Column(
           children: [
@@ -166,6 +170,7 @@ class _KnowledgeDrawerState extends State<KnowledgeDrawer> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

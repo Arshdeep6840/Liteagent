@@ -3,6 +3,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
+import '../common/glass_orb.dart';
 import '../common/ui_components.dart';
 
 /// Bridges incoming SSE `approval_required` events to local OS notifications.
@@ -142,18 +143,21 @@ class _JobsScreenState extends State<JobsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Scheduled Jobs'),
-        actions: [
-          IconButton(
-            tooltip: 'New job',
-            icon: const Icon(Icons.add),
-            onPressed: _createJobDialog,
-          ),
-        ],
-      ),
-      body: Column(
+    return LiteAgentAtmosphericBackdrop(
+      glowCenter: const Alignment(0.25, -0.85),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: const Text('Scheduled Jobs'),
+          actions: [
+            IconButton(
+              tooltip: 'New job',
+              icon: const Icon(Icons.add),
+              onPressed: _createJobDialog,
+            ),
+          ],
+        ),
+        body: Column(
         children: [
           if (_error != null)
             Padding(
@@ -258,6 +262,7 @@ class _JobsScreenState extends State<JobsScreen> {
                       ),
           ),
         ],
+      ),
       ),
     );
   }

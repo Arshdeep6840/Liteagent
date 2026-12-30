@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
+import '../common/glass_orb.dart';
 import '../device_control/mobile_bridge.dart';
 import 'mobile_wake_service.dart';
 import 'voice_controller.dart';
@@ -216,24 +217,27 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Voice Assistant'),
-        actions: [
-          if (_saving)
-            const Padding(
-              padding: EdgeInsets.only(right: 16),
-              child: Center(
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+    return LiteAgentAtmosphericBackdrop(
+      glowCenter: const Alignment(0.25, -0.85),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: const Text('Voice Assistant'),
+          actions: [
+            if (_saving)
+              const Padding(
+                padding: EdgeInsets.only(right: 16),
+                child: Center(
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
                 ),
               ),
-            ),
-        ],
-      ),
-      body: _loading
+          ],
+        ),
+        body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(16),
@@ -491,6 +495,7 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
                 ),
               ],
             ),
+      ),
     );
   }
 }

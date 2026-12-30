@@ -46,22 +46,22 @@
   --dur-base: 200ms;
   --dur-slow: 280ms;
 
-  /* Dark Theme — Deep Midnight Indigo & Electric Cyan/Violet */
-  --bg: #080c1f;
-  --bg-subtle: #0e1330;
-  --sidebar-bg: #0b102d;
-  --topbar-bg: rgba(11, 16, 45, 0.72);
-  --surface: rgba(20, 27, 64, 0.80);
-  --surface-elevated: rgba(26, 35, 80, 0.90);
-  --surface-hover: rgba(42, 54, 114, 0.65);
-  --surface-active: rgba(79, 110, 247, 0.24);
-  --user-bubble: #3b47c8;
-  --code-bg: #070b18;
-  --code-head-bg: #111838;
+  /* Dark Theme — Obsidian-Cobalt Atmospheric Glass (matches Flutter app) */
+  --bg: #050811;
+  --bg-subtle: #080e1d;
+  --sidebar-bg: #070c1a;
+  --topbar-bg: rgba(5, 8, 17, 0.82);
+  --surface: rgba(13, 20, 40, 0.86);
+  --surface-elevated: rgba(19, 29, 56, 0.92);
+  --surface-hover: rgba(24, 37, 70, 0.72);
+  --surface-active: rgba(29, 108, 224, 0.24);
+  --user-bubble: #162647;
+  --code-bg: #060a14;
+  --code-head-bg: #0d1428;
 
-  --border: rgba(129, 140, 248, 0.18);
-  --border-strong: rgba(129, 140, 248, 0.30);
-  --divider: rgba(129, 140, 248, 0.12);
+  --border: rgba(56, 139, 253, 0.16);
+  --border-strong: rgba(96, 165, 250, 0.30);
+  --divider: rgba(148, 163, 184, 0.10);
 
   --text: #f1f5ff;
   --text-secondary: #c3cef0;

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
+import '../common/glass_orb.dart';
 import '../common/ui_components.dart';
 
 /// Searchable, date-grouped conversation history screen.
@@ -107,26 +108,20 @@ class _HistoryScreenState extends State<HistoryScreen> {
     ];
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0C102E),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text('History', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+        title: const Text('History', style: TextStyle(fontWeight: FontWeight.w700)),
         actions: [
           IconButton(
             tooltip: 'New chat',
-            icon: const Icon(Icons.add_comment_outlined, color: Colors.white),
+            icon: const Icon(Icons.add_comment_outlined),
             onPressed: widget.onNewChat,
           ),
         ],
       ),
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF141B4D), Color(0xFF0C102E), Color(0xFF090D24)],
-          ),
-        ),
+      body: LiteAgentAtmosphericBackdrop(
+        glowCenter: const Alignment(0.25, -0.85),
         child: RefreshIndicator(
           onRefresh: () async {
             setState(() => _error = null);

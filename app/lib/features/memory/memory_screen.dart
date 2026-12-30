@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
+import '../common/glass_orb.dart';
 import '../common/ui_components.dart';
 
 class MemoryScreen extends StatefulWidget {
@@ -99,18 +100,21 @@ class _MemoryScreenState extends State<MemoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Long-Term Memory'),
-        actions: [
-          IconButton(
-            tooltip: 'Add memory',
-            icon: const Icon(Icons.add),
-            onPressed: () => _openAddOrEditDialog(),
-          ),
-        ],
-      ),
-      body: Column(
+    return LiteAgentAtmosphericBackdrop(
+      glowCenter: const Alignment(0.25, -0.85),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: const Text('Long-Term Memory'),
+          actions: [
+            IconButton(
+              tooltip: 'Add memory',
+              icon: const Icon(Icons.add),
+              onPressed: () => _openAddOrEditDialog(),
+            ),
+          ],
+        ),
+        body: Column(
         children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -216,6 +220,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
                       ),
           ),
         ],
+      ),
       ),
     );
   }

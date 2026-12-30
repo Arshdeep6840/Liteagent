@@ -8,6 +8,7 @@ import '../../core/api_client.dart';
 import '../../core/secure_storage.dart';
 import '../../core/theme.dart';
 import '../automation/jobs_screen.dart';
+import '../common/glass_orb.dart';
 import '../device_control/device_control_screen.dart';
 import '../memory/memory_screen.dart';
 import '../notifications/notification_controller.dart';
@@ -239,9 +240,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
     final badgeText = isOnline ? 'Online via Private Mesh' : 'Offline Local Mode';
     final activeModel = _health?['active_model'] ?? 'unknown';
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Status & Tool Controls')),
-      body: ListView(
+    return LiteAgentAtmosphericBackdrop(
+      glowCenter: const Alignment(0.25, -0.85),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Status & Tool Controls')),
+        body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (widget.profileController != null)
@@ -608,6 +612,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

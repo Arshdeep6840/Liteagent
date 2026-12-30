@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/api_client.dart';
+import '../common/glass_orb.dart';
 
 class PermissionsScreen extends StatefulWidget {
   final LiteAgentApiClient apiClient;
@@ -250,31 +251,34 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
       grouped.putIfAbsent(c, () => []).add(t);
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Permissions & Approvals'),
-        actions: [
-          IconButton(
-            tooltip: 'Audit Log',
-            icon: Icon(_showAudit ? Icons.history_toggle_off : Icons.history_rounded),
-            onPressed: () async {
-              setState(() => _showAudit = !_showAudit);
-              if (_showAudit) {
-                try {
-                  final a = await widget.apiClient.getPermissionAudit();
-                  if (mounted) setState(() => _audit = a);
-                } catch (_) {}
-              }
-            },
-          ),
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => _load(silent: true),
-          ),
-        ],
-      ),
-      body: _loading
+    return LiteAgentAtmosphericBackdrop(
+      glowCenter: const Alignment(0.25, -0.85),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: const Text('Permissions & Approvals'),
+          actions: [
+            IconButton(
+              tooltip: 'Audit Log',
+              icon: Icon(_showAudit ? Icons.history_toggle_off : Icons.history_rounded),
+              onPressed: () async {
+                setState(() => _showAudit = !_showAudit);
+                if (_showAudit) {
+                  try {
+                    final a = await widget.apiClient.getPermissionAudit();
+                    if (mounted) setState(() => _audit = a);
+                  } catch (_) {}
+                }
+              },
+            ),
+            IconButton(
+              tooltip: 'Refresh',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: () => _load(silent: true),
+            ),
+          ],
+        ),
+        body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? Center(
@@ -497,6 +501,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     ],
                   ],
                 ),
+      ),
     );
   }
 

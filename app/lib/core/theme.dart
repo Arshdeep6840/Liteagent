@@ -27,11 +27,11 @@ class LiteAgentTokens {
   static const Color warning = Color(0xFFF59E0B);
   static const Color danger = Color(0xFFEF4444);
 
-  // Dark palette — midnight indigo & lavender aurora glass
-  static const Color darkBg = Color(0xFF0C102E);
-  static const Color darkSurface = Color(0xFF161C46);
-  static const Color darkSurfaceElevated = Color(0xFF202861);
-  static const Color darkBorder = Color(0xFF334085);
+  // Dark palette — obsidian-cobalt atmospheric glass (matches ChatScreen)
+  static const Color darkBg = Color(0xFF050811);
+  static const Color darkSurface = Color(0xFF0D1428);
+  static const Color darkSurfaceElevated = Color(0xFF131D38);
+  static const Color darkBorder = Color(0xFF23325A);
 
   /// Signature glossy purple-blue-cyan gradient matching LiteAgent mobile design.
   static const LinearGradient orbGradient = LinearGradient(
@@ -76,7 +76,7 @@ ThemeData buildLiteAgentDarkTheme() {
     colorScheme: scheme,
     scaffoldBackgroundColor: LiteAgentTokens.darkBg,
     appBarTheme: const AppBarTheme(
-      backgroundColor: LiteAgentTokens.darkBg,
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       centerTitle: false,
@@ -119,7 +119,7 @@ ThemeData buildLiteAgentDarkTheme() {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: const Color(0xFF080D1A),
+      backgroundColor: const Color(0xFF070C1A),
       indicatorColor: LiteAgentTokens.accent.withValues(alpha: 0.22),
       height: 66,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -130,6 +130,22 @@ ThemeData buildLiteAgentDarkTheme() {
           color: selected ? LiteAgentTokens.accent : const Color(0xFF94A3B8),
         );
       }),
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: const Color(0xFF070C1A),
+      indicatorColor: LiteAgentTokens.accent.withValues(alpha: 0.22),
+      selectedIconTheme: const IconThemeData(color: LiteAgentTokens.accent),
+      unselectedIconTheme: const IconThemeData(color: Color(0xFF94A3B8)),
+      selectedLabelTextStyle: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: LiteAgentTokens.accent,
+      ),
+      unselectedLabelTextStyle: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: Color(0xFF94A3B8),
+      ),
     ),
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(minimumSize: const Size(44, 44)),

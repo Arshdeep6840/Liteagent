@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
 import '../automation/jobs_screen.dart';
+import '../common/glass_orb.dart';
 import '../common/ui_components.dart';
 import '../device_control/device_control_screen.dart';
 import '../knowledge/knowledge_drawer.dart';
@@ -71,14 +72,14 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0C102E),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text('Tools & Shortcuts', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+        title: const Text('Tools & Shortcuts', style: TextStyle(fontWeight: FontWeight.w700)),
         actions: [
           IconButton(
             tooltip: 'Permissions & Approvals',
-            icon: const Icon(Icons.shield_outlined, color: Colors.white),
+            icon: const Icon(Icons.shield_outlined),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) => PermissionsScreen(apiClient: widget.apiClient),
@@ -87,19 +88,13 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
           ),
           IconButton(
             tooltip: 'Refresh tools',
-            icon: const Icon(Icons.refresh, color: Colors.white),
+            icon: const Icon(Icons.refresh),
             onPressed: _loadTools,
           ),
         ],
       ),
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF141B4D), Color(0xFF0C102E), Color(0xFF090D24)],
-          ),
-        ),
+      body: LiteAgentAtmosphericBackdrop(
+        glowCenter: const Alignment(0.25, -0.85),
         child: RefreshIndicator(
           onRefresh: _loadTools,
           child: ListView(
